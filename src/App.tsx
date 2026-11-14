@@ -1,0 +1,483 @@
+import { useState } from 'react';
+import { AccountsSettingsView } from './components/AccountsSettingsView';
+import { AuthScreen } from './components/AuthScreen';
+import { BusinessView } from './components/BusinessView';
+import { BudgetsView } from './components/BudgetsView';
+import { ConfirmDialog } from './components/ConfirmDialog';
+import { DashboardView } from './components/DashboardView';
+import { GoalsView } from './components/GoalsView';
+import { LoansView } from './components/LoansView';
+import { SubscriptionsView } from './components/SubscriptionsView';
+import { SidebarLayout } from './components/SidebarLayout';
+import { DashboardSkeleton } from './components/SkeletonLoader';
+import { ToastContainer } from './components/ToastContainer';
+import { TransactionModal } from './components/TransactionModal';
+import { TransactionsView } from './components/TransactionsView';
+import { useFinanceWorkspace } from './hooks/useFinanceWorkspace';
+import {
+  BackupPayload,
+  Budget,
+  Goal,
+  Loan,
+  PeriodMode,
+  Subscription,
+  Transaction,
+  TransactionInput,
+  ViewTab,
+} from './types/finance';
+import { getCycleMonthKey, getTodayISO, getWeekStartISO } from './utils/finance';
+import { getTranslations } from './utils/i18n';
+
+export default function App() {
+  const ws = useFinanceWorkspace();
+
+  const [activeTab, setActiveTab] = useState<ViewTab>('dashboard');
+  const [budgetsSubTab, setBudgetsSubTab] = useState<'budgets' | 'subscriptions'>('budgets');
+  const [periodMode, setPeriodMode] = useState<PeriodMode>('monthly');
+  const [selectedMonth, setSelectedMonth] = useState<string>(() =>
+    getCycleMonthKey(new Date(), ws.paydayDay)
+  );
+  const [selectedWeekStartISO, setSelectedWeekStartISO] = useState<string>(() =>
+    getWeekStartISO(new Date())
+  );
+
+  const [txModalOpen, setTxModalOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [prefillTx, setPrefillTx] = useState<Partial<TransactionInput> | null>(null);
+  const [savingTx, setSavingTx] = useState(false);
+
+  const [pendingDeleteTx, setPendingDeleteTx] = useState<Transaction | null>(null);
+  const [pendingDeleteBudget, setPendingDeleteBudget] = useState<{
+    budget: Budget;
+    categoryName: string;
+  } | null>(null);
+  const [pendingDeleteSub, setPendingDeleteSub] = useState<Subscription | null>(null);
+  const [pendingDeleteGoal, setPendingDeleteGoal] = useState<Goal | null>(null);
+  const [pendingDeleteLoan, setPendingDeleteLoan] = useState<Loan | null>(null);
+  const [pendingImportBackup, setPendingImportBackup] = useState<BackupPayload | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  const t = getTranslations(ws.language);
+
+  const openNewTx = () => {
+    setEditingTx(null);
+    setPrefillTx(null);
+    setTxModalOpen(true);
+  };
+
+  const openEditTx = (tx: Transaction) => {
+    setEditingTx(tx);
+    setPrefillTx(null);
+    setTxModalOpen(true);
+  };
+
+  const openRecordSubscriptionPayment = (sub: Subscription) => {
+    setEditingTx(null);
+    setPrefillTx({
+      type: 'expense',
+      amount: sub.amount,
+      currency: sub.currency,
+      merchant: sub.name,
+      categoryId: sub.categoryId,
+      accountId: sub.accountId,
+      recurringId: sub.id,
+      date: getTodayISO(),
+      notes: sub.notes,
+    });
+    setTxModalOpen(true);
+  };
+
+  const handleSaveTx = async (input: TransactionInput, existing?: Transaction | null) => {
+    setSavingTx(true);
+    try {
+      await ws.handleSaveTransaction(input, existing);
+      setTxModalOpen(false);
+      setEditingTx(null);
+      setPrefillTx(null);
+    } finally {
+      setSavingTx(false);
+    }
+  };
+
+  const handlePaydayDayChange = async (nextDay: number) => {
+    await ws.handleChangePaydayDay(nextDay);
+    setSelectedMonth(getCycleMonthKey(new Date(), nextDay));
+  };
+
+  if (!ws.authReady) {
+    return (
+      <div className="min-h-screen bg-[var(--ger-canvas)] p-6 lg:p-10">
+        <div className="mx-auto max-w-6xl">
+          <DashboardSkeleton />
+        </div>
+      </div>
+    );
+  }
+
+  if (!ws.user) {
+    return (
+      <>
+        <AuthScreen
+          language={ws.language}
+          onChangeLanguage={ws.handleChangeLanguage}
+          theme={ws.theme}
+          onChangeTheme={ws.handleChangeTheme}
+          onSignIn={ws.handleSignIn}
+          signingIn={ws.signingIn}
+          errorMessage={ws.authError}
+        />
+        <ToastContainer toasts={ws.toasts} onDismiss={ws.dismissToast} />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <SidebarLayout
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        onQuickAdd={openNewTx}
+        userDisplayName={ws.user.displayName}
+        userEmail={ws.user.email}
+        userPhotoUrl={ws.user.photoURL}
+        language={ws.language}
+        theme={ws.theme}
+        onChangeTheme={ws.handleChangeTheme}
+        onSignOut={ws.handleSignOut}
+      >
+        {ws.loadingData ? (
+          <DashboardSkeleton />
+        ) : activeTab === 'dashboard' ? (
+          <DashboardView
+            accounts={ws.accounts}
+            categories={ws.categories}
+            transactions={ws.transactions}
+            subscriptions={ws.subscriptions}
+            goals={ws.goals}
+            loans={ws.loans}
+            currency={ws.currency}
+            exchangeRates={ws.exchangeRates}
+            paydayDay={ws.paydayDay}
+            language={ws.language}
+            periodMode={periodMode}
+            selectedMonth={selectedMonth}
+            selectedWeekStartISO={selectedWeekStartISO}
+            onChangePeriodMode={setPeriodMode}
+            onChangeMonth={setSelectedMonth}
+            onChangeWeekStartISO={setSelectedWeekStartISO}
+            onQuickAdd={openNewTx}
+            onEditTransaction={openEditTx}
+            onViewAllTransactions={() => setActiveTab('transactions')}
+            onManageSubscriptions={() => setActiveTab('subscriptions')}
+            onManageGoalsLoans={() => setActiveTab('goals')}
+            onRecordSubscriptionPayment={openRecordSubscriptionPayment}
+          />
+        ) : activeTab === 'transactions' ? (
+          <TransactionsView
+            accounts={ws.accounts}
+            categories={ws.categories}
+            transactions={ws.transactions}
+            currency={ws.currency}
+            exchangeRates={ws.exchangeRates}
+            paydayDay={ws.paydayDay}
+            language={ws.language}
+            periodMode={periodMode}
+            selectedMonth={selectedMonth}
+            selectedWeekStartISO={selectedWeekStartISO}
+            onChangePeriodMode={setPeriodMode}
+            onChangeMonth={setSelectedMonth}
+            onChangeWeekStartISO={setSelectedWeekStartISO}
+            onAddTransaction={openNewTx}
+            onEditTransaction={openEditTx}
+            onRequestDeleteTransaction={setPendingDeleteTx}
+          />
+        ) : activeTab === 'budgets' ? (
+          <BudgetsView
+            budgets={ws.budgets}
+            accounts={ws.accounts}
+            categories={ws.categories}
+            transactions={ws.transactions}
+            currency={ws.currency}
+            exchangeRates={ws.exchangeRates}
+            paydayDay={ws.paydayDay}
+            language={ws.language}
+            periodMode={periodMode}
+            selectedMonth={selectedMonth}
+            selectedWeekStartISO={selectedWeekStartISO}
+            onChangePeriodMode={setPeriodMode}
+            onChangeMonth={setSelectedMonth}
+            onChangeWeekStartISO={setSelectedWeekStartISO}
+          />
+        ) : activeTab === 'subscriptions' ? (
+          <SubscriptionsView
+            subscriptions={ws.subscriptions}
+            accounts={ws.accounts}
+            categories={ws.categories}
+            transactions={ws.transactions}
+            currency={ws.currency}
+            exchangeRates={ws.exchangeRates}
+            paydayDay={ws.paydayDay}
+            language={ws.language}
+            periodMode={periodMode}
+            selectedMonth={selectedMonth}
+            selectedWeekStartISO={selectedWeekStartISO}
+            onChangePeriodMode={setPeriodMode}
+            onChangeMonth={setSelectedMonth}
+            onChangeWeekStartISO={setSelectedWeekStartISO}
+            onSaveSubscription={ws.handleSaveSubscription}
+            onToggleSubscriptionActive={ws.handleToggleSubscriptionActive}
+            onRequestDeleteSubscription={setPendingDeleteSub}
+            onRecordSubscriptionPayment={openRecordSubscriptionPayment}
+          />
+        ) : activeTab === 'goals' ? (
+          <GoalsView
+            goals={ws.goals}
+            accounts={ws.accounts}
+            currency={ws.currency}
+            exchangeRates={ws.exchangeRates}
+            language={ws.language}
+            onSaveGoal={ws.handleSaveGoal}
+            onContributeToGoal={ws.handleContributeToGoal}
+            onRequestDeleteGoal={setPendingDeleteGoal}
+          />
+        ) : activeTab === 'loans' ? (
+          <LoansView
+            loans={ws.loans}
+            accounts={ws.accounts}
+            categories={ws.categories}
+            currency={ws.currency}
+            exchangeRates={ws.exchangeRates}
+            language={ws.language}
+            onSaveLoan={ws.handleSaveLoan}
+            onRecordLoanPayment={ws.handleRecordLoanPayment}
+            onRequestDeleteLoan={setPendingDeleteLoan}
+          />
+        ) : activeTab === 'business' ? (
+          <BusinessView
+            uid={ws.user.uid}
+            profile={{
+              uid: ws.user.uid,
+              currency: ws.currency,
+              language: ws.language,
+              theme: ws.theme,
+              paydayDay: ws.paydayDay,
+              exchangeRates: ws.exchangeRates,
+              initialized: true,
+            }}
+            accounts={ws.accounts}
+            ventures={ws.ventures}
+            businessExpenses={ws.businessExpenses}
+            onSaveAccount={ws.handleSaveAccount}
+            t={t}
+            addToast={ws.pushToast}
+          />
+        ) : (
+          <AccountsSettingsView
+            accounts={ws.accounts}
+            categories={ws.categories}
+            transactions={ws.transactions}
+            budgets={ws.budgets}
+            subscriptions={ws.subscriptions}
+            goals={ws.goals}
+            loans={ws.loans}
+            currency={ws.currency}
+            paydayDay={ws.paydayDay}
+            exchangeRates={ws.exchangeRates}
+            fxAutoSync={ws.fxAutoSync}
+            fxSyncing={ws.fxSyncing}
+            fxSyncMeta={ws.fxSyncMeta}
+            language={ws.language}
+            theme={ws.theme}
+            userDisplayName={ws.user.displayName}
+            userEmail={ws.user.email}
+            onChangeCurrency={ws.handleChangeCurrency}
+            onChangePaydayDay={handlePaydayDayChange}
+            onSaveExchangeRates={ws.handleSaveExchangeRates}
+            onSyncLiveRates={() => ws.handleSyncLiveExchangeRates(false)}
+            onToggleFxAutoSync={ws.handleToggleFxAutoSync}
+            onChangeLanguage={ws.handleChangeLanguage}
+            onChangeTheme={ws.handleChangeTheme}
+            onSaveAccount={ws.handleSaveAccount}
+            onToggleArchiveAccount={ws.handleToggleArchiveAccount}
+            onCreateCategory={ws.handleCreateCategory}
+            onRequestImportBackup={setPendingImportBackup}
+            onNotify={ws.pushToast}
+          />
+        )}
+      </SidebarLayout>
+
+      <TransactionModal
+        open={txModalOpen}
+        editingTx={editingTx}
+        prefillTx={prefillTx}
+        accounts={ws.accounts}
+        categories={ws.categories}
+        currency={ws.currency}
+        exchangeRates={ws.exchangeRates}
+        language={ws.language}
+        saving={savingTx}
+        onSave={handleSaveTx}
+        onClose={() => {
+          if (!savingTx) {
+            setTxModalOpen(false);
+            setEditingTx(null);
+            setPrefillTx(null);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteTx)}
+        title={t.confirm.deleteTxTitle}
+        description={
+          pendingDeleteTx ? t.confirm.deleteTxDesc(pendingDeleteTx.merchant) : ''
+        }
+        confirmLabel={t.confirm.deleteTxConfirm}
+        cancelLabel={t.confirm.cancel}
+        processingLabel={t.confirm.processing}
+        busy={confirmBusy}
+        onCancel={() => !confirmBusy && setPendingDeleteTx(null)}
+        onConfirm={async () => {
+          if (!pendingDeleteTx) return;
+          setConfirmBusy(true);
+          try {
+            await ws.handleDeleteTransaction(pendingDeleteTx);
+            setPendingDeleteTx(null);
+          } finally {
+            setConfirmBusy(false);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteBudget)}
+        title={t.confirm.deleteBudgetTitle}
+        description={
+          pendingDeleteBudget
+            ? t.confirm.deleteBudgetDesc(pendingDeleteBudget.categoryName)
+            : ''
+        }
+        confirmLabel={t.confirm.deleteBudgetConfirm}
+        cancelLabel={t.confirm.cancel}
+        processingLabel={t.confirm.processing}
+        busy={confirmBusy}
+        onCancel={() => !confirmBusy && setPendingDeleteBudget(null)}
+        onConfirm={async () => {
+          if (!pendingDeleteBudget) return;
+          setConfirmBusy(true);
+          try {
+            await ws.handleDeleteBudget(pendingDeleteBudget.budget.id);
+            setPendingDeleteBudget(null);
+          } finally {
+            setConfirmBusy(false);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteSub)}
+        title={t.confirm.deleteSubTitle}
+        description={
+          pendingDeleteSub ? t.confirm.deleteSubDesc(pendingDeleteSub.name) : ''
+        }
+        confirmLabel={t.confirm.deleteSubConfirm}
+        cancelLabel={t.confirm.cancel}
+        processingLabel={t.confirm.processing}
+        busy={confirmBusy}
+        onCancel={() => !confirmBusy && setPendingDeleteSub(null)}
+        onConfirm={async () => {
+          if (!pendingDeleteSub) return;
+          setConfirmBusy(true);
+          try {
+            await ws.handleDeleteSubscription(pendingDeleteSub.id);
+            setPendingDeleteSub(null);
+          } finally {
+            setConfirmBusy(false);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteGoal)}
+        title={t.confirm.deleteGoalTitle}
+        description={
+          pendingDeleteGoal ? t.confirm.deleteGoalDesc(pendingDeleteGoal.name) : ''
+        }
+        confirmLabel={t.confirm.deleteGoalConfirm}
+        cancelLabel={t.confirm.cancel}
+        processingLabel={t.confirm.processing}
+        busy={confirmBusy}
+        onCancel={() => !confirmBusy && setPendingDeleteGoal(null)}
+        onConfirm={async () => {
+          if (!pendingDeleteGoal) return;
+          setConfirmBusy(true);
+          try {
+            await ws.handleDeleteGoal(pendingDeleteGoal.id);
+            setPendingDeleteGoal(null);
+          } finally {
+            setConfirmBusy(false);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteLoan)}
+        title={t.confirm.deleteLoanTitle}
+        description={
+          pendingDeleteLoan ? t.confirm.deleteLoanDesc(pendingDeleteLoan.name) : ''
+        }
+        confirmLabel={t.confirm.deleteLoanConfirm}
+        cancelLabel={t.confirm.cancel}
+        processingLabel={t.confirm.processing}
+        busy={confirmBusy}
+        onCancel={() => !confirmBusy && setPendingDeleteLoan(null)}
+        onConfirm={async () => {
+          if (!pendingDeleteLoan) return;
+          setConfirmBusy(true);
+          try {
+            await ws.handleDeleteLoan(pendingDeleteLoan.id);
+            setPendingDeleteLoan(null);
+          } finally {
+            setConfirmBusy(false);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingImportBackup)}
+        title={t.confirm.importTitle}
+        description={
+          pendingImportBackup
+            ? t.confirm.importDesc(
+                pendingImportBackup.accounts.length,
+                pendingImportBackup.categories.length,
+                pendingImportBackup.budgets.length,
+                pendingImportBackup.transactions.length,
+                pendingImportBackup.subscriptions?.length ?? 0,
+                pendingImportBackup.goals?.length ?? 0,
+                pendingImportBackup.loans?.length ?? 0
+              )
+            : ''
+        }
+        confirmLabel={t.confirm.importConfirm}
+        cancelLabel={t.confirm.cancel}
+        processingLabel={t.confirm.processing}
+        destructive={false}
+        busy={confirmBusy}
+        onCancel={() => !confirmBusy && setPendingImportBackup(null)}
+        onConfirm={async () => {
+          if (!pendingImportBackup) return;
+          setConfirmBusy(true);
+          try {
+            await ws.handleImportBackup(pendingImportBackup);
+            setPendingImportBackup(null);
+          } finally {
+            setConfirmBusy(false);
+          }
+        }}
+      />
+
+      <ToastContainer toasts={ws.toasts} onDismiss={ws.dismissToast} />
+    </>
+  );
+}

@@ -1,0 +1,1835 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  runTransaction,
+  serverTimestamp,
+  Timestamp,
+  Unsubscribe,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { auth, db } from '../lib/firebase';
+import {
+  Account,
+  AccountType,
+  BackupPayload,
+  BANK_OPTIONS,
+  BankCode,
+  Budget,
+  Category,
+  CategoryType,
+  CURRENCIES,
+  CurrencyCode,
+  DEFAULT_CATEGORIES,
+  DEFAULT_USD_EXCHANGE_RATES,
+  ExchangeRatesMap,
+  Goal,
+  GoalCategory,
+  GoalInput,
+  LanguageCode,
+  Loan,
+  LoanInput,
+  LoanType,
+  RecurringFrequency,
+  RecurringGroup,
+  RecurringSubtype,
+  Subscription,
+  SubscriptionInput,
+  ThemeMode,
+  Transaction,
+  TransactionInput,
+  UserProfile,
+  BusinessVenture,
+  BusinessInvoice,
+  BusinessExpense,
+  BusinessCategory,
+  BusinessEntryType,
+} from '../types/finance';
+import {
+  clampPaydayDay,
+  computeDeleteBalanceDeltas,
+  computeTransactionBalanceDeltas,
+  convertCurrency,
+  resolveExchangeRates,
+} from '../utils/finance';
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid ?? null,
+      email: auth.currentUser?.email ?? null,
+      emailVerified: auth.currentUser?.emailVerified ?? null,
+      isAnonymous: auth.currentUser?.isAnonymous ?? null,
+      tenantId: auth.currentUser?.tenantId ?? null,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+export function generateSafeId(prefix: string): string {
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}_${rand}`;
+}
+
+function toMillis(val: unknown): number | undefined {
+  if (val instanceof Timestamp) return val.toMillis();
+  return undefined;
+}
+
+const VALID_CURRENCY_SET = new Set<CurrencyCode>(CURRENCIES.map((c) => c.code));
+const VALID_BANK_SET = new Set<BankCode>([
+  'khan',
+  'tdb',
+  'golomt',
+  'xac',
+  'other',
+  'none',
+  'mbank',
+  ...BANK_OPTIONS.map((b) => b.code),
+]);
+const VALID_REC_GROUPS = new Set<RecurringGroup>(['subscriptions', 'memberships', 'housing_utilities']);
+const VALID_REC_FREQS = new Set<RecurringFrequency>(['monthly', 'weekly']);
+const VALID_REC_SUBTYPES = new Set<RecurringSubtype>([
+  'general',
+  'rent',
+  'electricity',
+  'water',
+  'internet',
+  'phone',
+  'fitness',
+  'software',
+]);
+const VALID_GOAL_CATS = new Set<GoalCategory>(['emergency', 'housing', 'travel', 'education', 'general']);
+const VALID_LOAN_TYPES = new Set<LoanType>(['mortgage', 'auto', 'personal', 'installment']);
+
+export async function ensureUserInitialized(uid: string): Promise<void> {
+  const userPath = `users/${uid}`;
+  const userRef = doc(db, 'users', uid);
+
+  try {
+    const snap = await getDoc(userRef);
+    if (snap.exists() && snap.data()?.initialized === true) {
+      return;
+    }
+
+    const batch = writeBatch(db);
+    if (!snap.exists()) {
+      batch.set(userRef, {
+        uid,
+        currency: 'USD',
+        language: 'en',
+        theme: 'dark',
+        paydayDay: 1,
+        exchangeRates: { ...DEFAULT_USD_EXCHANGE_RATES },
+        initialized: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.update(userRef, {
+        initialized: true,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    const mainCheckingRef = doc(db, 'users', uid, 'accounts', 'acc_main_checking');
+    const existingChecking = await getDoc(mainCheckingRef);
+    if (!existingChecking.exists()) {
+      batch.set(mainCheckingRef, {
+        uid,
+        name: 'Main Checking',
+        type: 'checking',
+        currency: 'USD',
+        bankName: 'none',
+        customBankName: '',
+        accountNumber: '',
+        balance: 0,
+        archived: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    for (const cat of DEFAULT_CATEGORIES) {
+      const catRef = doc(db, 'users', uid, 'categories', cat.id);
+      batch.set(catRef, {
+        uid,
+        name: cat.name,
+        type: cat.type,
+        color: cat.color,
+        isDefault: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, userPath);
+  }
+}
+
+export function subscribeUserWorkspace(
+  uid: string,
+  callbacks: {
+    onProfile: (profile: UserProfile | null) => void;
+    onAccounts: (accounts: Account[]) => void;
+    onCategories: (categories: Category[]) => void;
+    onTransactions: (transactions: Transaction[]) => void;
+    onBudgets: (budgets: Budget[]) => void;
+    onSubscriptions: (subscriptions: Subscription[]) => void;
+    onGoals: (goals: Goal[]) => void;
+    onLoans: (loans: Loan[]) => void;
+    onVentures: (ventures: BusinessVenture[]) => void;
+    onInvoices: (invoices: BusinessInvoice[]) => void;
+    onBusinessExpenses: (expenses: BusinessExpense[]) => void;
+    onError: (error: Error) => void;
+  }
+): () => void {
+  const unsubs: Unsubscribe[] = [];
+
+  const profilePath = `users/${uid}`;
+  unsubs.push(
+    onSnapshot(
+      doc(db, 'users', uid),
+      (snap) => {
+        if (!snap.exists()) {
+          callbacks.onProfile(null);
+          return;
+        }
+        const d = snap.data();
+        const rawCur = d.currency as CurrencyCode;
+        const currency: CurrencyCode = VALID_CURRENCY_SET.has(rawCur) ? rawCur : 'USD';
+        const language: LanguageCode = d.language === 'mn' ? 'mn' : 'en';
+        const theme: ThemeMode =
+          d.theme === 'light' ? 'light' : d.theme === 'glass' ? 'glass' : 'dark';
+        const paydayDay = clampPaydayDay(d.paydayDay);
+        const exchangeRates = resolveExchangeRates(d.exchangeRates as Partial<ExchangeRatesMap>);
+
+        callbacks.onProfile({
+          uid: d.uid,
+          currency,
+          language,
+          theme,
+          paydayDay,
+          exchangeRates,
+          initialized: Boolean(d.initialized),
+          createdAtMs: toMillis(d.createdAt),
+          updatedAtMs: toMillis(d.updatedAt),
+        });
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.GET, profilePath);
+        } catch (err) {
+          callbacks.onError(err as Error);
+        }
+      }
+    )
+  );
+
+  const accountsPath = `users/${uid}/accounts`;
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'users', uid, 'accounts'), where('uid', '==', uid)),
+      (snap) => {
+        const items: Account[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          const rawBank = d.bankName as BankCode;
+          const bankName: BankCode = VALID_BANK_SET.has(rawBank) ? rawBank : 'none';
+          const rawCur = d.currency as CurrencyCode;
+          return {
+            id: docSnap.id,
+            uid: d.uid,
+            name: d.name,
+            type: d.type as AccountType,
+            currency: VALID_CURRENCY_SET.has(rawCur) ? rawCur : undefined,
+            bankName,
+            customBankName: typeof d.customBankName === 'string' ? d.customBankName : '',
+            accountNumber: typeof d.accountNumber === 'string' ? d.accountNumber : '',
+            balance: Number(d.balance ?? 0),
+            archived: Boolean(d.archived),
+            createdAtMs: toMillis(d.createdAt),
+            updatedAtMs: toMillis(d.updatedAt),
+          };
+        });
+        callbacks.onAccounts(items);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, accountsPath);
+        } catch (err) {
+          callbacks.onError(err as Error);
+        }
+      }
+    )
+  );
+
+  const categoriesPath = `users/${uid}/categories`;
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'users', uid, 'categories'), where('uid', '==', uid)),
+      (snap) => {
+        const items: Category[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: docSnap.id,
+            uid: d.uid,
+            name: d.name,
+            type: d.type as CategoryType,
+            color: d.color,
+            isDefault: Boolean(d.isDefault),
+            createdAtMs: toMillis(d.createdAt),
+            updatedAtMs: toMillis(d.updatedAt),
+          };
+        });
+        callbacks.onCategories(items);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, categoriesPath);
+        } catch (err) {
+          callbacks.onError(err as Error);
+        }
+      }
+    )
+  );
+
+  const txPath = `users/${uid}/transactions`;
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'users', uid, 'transactions'), where('uid', '==', uid)),
+      (snap) => {
+        const items: Transaction[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          const rawCur = d.currency as CurrencyCode;
+          return {
+            id: docSnap.id,
+            uid: d.uid,
+            type: d.type,
+            amount: Number(d.amount ?? 0),
+            currency: VALID_CURRENCY_SET.has(rawCur) ? rawCur : undefined,
+            categoryId: d.categoryId,
+            accountId: d.accountId,
+            toAccountId: d.toAccountId ?? '',
+            recurringId: typeof d.recurringId === 'string' ? d.recurringId : '',
+            loanId: typeof d.loanId === 'string' ? d.loanId : '',
+            date: d.date,
+            merchant: d.merchant,
+            notes: d.notes ?? '',
+            createdAtMs: toMillis(d.createdAt),
+            updatedAtMs: toMillis(d.updatedAt),
+          };
+        });
+        callbacks.onTransactions(items);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, txPath);
+        } catch (err) {
+          callbacks.onError(err as Error);
+        }
+      }
+    )
+  );
+
+  const budgetsPath = `users/${uid}/budgets`;
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'users', uid, 'budgets'), where('uid', '==', uid)),
+      (snap) => {
+        const items: Budget[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: docSnap.id,
+            uid: d.uid,
+            categoryId: d.categoryId,
+            limit: Number(d.limit ?? 0),
+            createdAtMs: toMillis(d.createdAt),
+            updatedAtMs: toMillis(d.updatedAt),
+          };
+        });
+        callbacks.onBudgets(items);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, budgetsPath);
+        } catch (err) {
+          callbacks.onError(err as Error);
+        }
+      }
+    )
+  );
+
+  const subscriptionsPath = `users/${uid}/subscriptions`;
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'users', uid, 'subscriptions'), where('uid', '==', uid)),
+      (snap) => {
+        const items: Subscription[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          const group: RecurringGroup = VALID_REC_GROUPS.has(d.group as RecurringGroup)
+            ? (d.group as RecurringGroup)
+            : 'subscriptions';
+          const frequency: RecurringFrequency = VALID_REC_FREQS.has(d.frequency as RecurringFrequency)
+            ? (d.frequency as RecurringFrequency)
+            : 'monthly';
+          const subtype: RecurringSubtype = VALID_REC_SUBTYPES.has(d.subtype as RecurringSubtype)
+            ? (d.subtype as RecurringSubtype)
+            : 'general';
+          const rawWeekday = Number(d.billingDayOfWeek ?? 1);
+          const billingDayOfWeek =
+            Number.isInteger(rawWeekday) && rawWeekday >= 1 && rawWeekday <= 7 ? rawWeekday : 1;
+          const rawCur = d.currency as CurrencyCode;
+
+          return {
+            id: docSnap.id,
+            uid: d.uid,
+            name: d.name,
+            group,
+            frequency,
+            subtype,
+            amount: Number(d.amount ?? 0),
+            currency: VALID_CURRENCY_SET.has(rawCur) ? rawCur : undefined,
+            billingDay: Number(d.billingDay ?? 1),
+            billingDayOfWeek,
+            remindDaysBefore: Number(d.remindDaysBefore ?? 3),
+            categoryId: d.categoryId ?? '',
+            accountId: d.accountId ?? '',
+            active: Boolean(d.active),
+            notes: d.notes ?? '',
+            createdAtMs: toMillis(d.createdAt),
+            updatedAtMs: toMillis(d.updatedAt),
+          };
+        });
+        callbacks.onSubscriptions(items);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, subscriptionsPath);
+        } catch (err) {
+          callbacks.onError(err as Error);
+        }
+      }
+    )
+  );
+
+  const goalsPath = `users/${uid}/goals`;
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'users', uid, 'goals'), where('uid', '==', uid)),
+      (snap) => {
+        const items: Goal[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          const rawCur = d.currency as CurrencyCode;
+          const rawCat = d.category as GoalCategory;
+          return {
+            id: docSnap.id,
+            uid: d.uid,
+            name: d.name,
+            category: VALID_GOAL_CATS.has(rawCat) ? rawCat : 'general',
+            targetAmount: Number(d.targetAmount ?? 0),
+            currentAmount: Number(d.currentAmount ?? 0),
+            currency: VALID_CURRENCY_SET.has(rawCur) ? rawCur : 'USD',
+            targetDate: typeof d.targetDate === 'string' ? d.targetDate : '',
+            linkedAccountId: typeof d.linkedAccountId === 'string' ? d.linkedAccountId : '',
+            notes: typeof d.notes === 'string' ? d.notes : '',
+            createdAtMs: toMillis(d.createdAt),
+            updatedAtMs: toMillis(d.updatedAt),
+          };
+        });
+        callbacks.onGoals(items);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, goalsPath);
+        } catch (err) {
+          callbacks.onError(err as Error);
+        }
+      }
+    )
+  );
+
+  const loansPath = `users/${uid}/loans`;
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'users', uid, 'loans'), where('uid', '==', uid)),
+      (snap) => {
+        const items: Loan[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          const rawCur = d.currency as CurrencyCode;
+          const rawType = d.loanType as LoanType;
+          return {
+            id: docSnap.id,
+            uid: d.uid,
+            name: d.name,
+            loanType: VALID_LOAN_TYPES.has(rawType) ? rawType : 'personal',
+            principalAmount: Number(d.principalAmount ?? 0),
+            remainingBalance: Number(d.remainingBalance ?? 0),
+            interestRate: Number(d.interestRate ?? 0),
+            monthlyPayment: Number(d.monthlyPayment ?? 0),
+            dueDay: Number(d.dueDay ?? 1),
+            currency: VALID_CURRENCY_SET.has(rawCur) ? rawCur : 'USD',
+            linkedAccountId: typeof d.linkedAccountId === 'string' ? d.linkedAccountId : '',
+            notes: typeof d.notes === 'string' ? d.notes : '',
+            createdAtMs: toMillis(d.createdAt),
+            updatedAtMs: toMillis(d.updatedAt),
+          };
+        });
+        callbacks.onLoans(items);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, loansPath);
+        } catch (err) {
+          callbacks.onError(err as Error);
+        }
+      }
+    )
+  );
+
+  const venturesPath = `users/${uid}/ventures`;
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'users', uid, 'ventures'), where('uid', '==', uid)),
+      (snap) => {
+        const items: BusinessVenture[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          const rawCur = d.currency as CurrencyCode;
+          const status = ['active', 'paused', 'completed'].includes(d.status) ? d.status : 'active';
+          return {
+            id: docSnap.id,
+            uid: d.uid,
+            name: d.name,
+            description: typeof d.description === 'string' ? d.description : '',
+            status,
+            currency: VALID_CURRENCY_SET.has(rawCur) ? rawCur : 'USD',
+            targetRevenue: Number(d.targetRevenue ?? 0),
+            createdAtMs: toMillis(d.createdAt),
+            updatedAtMs: toMillis(d.updatedAt),
+          };
+        });
+        callbacks.onVentures(items);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, venturesPath);
+        } catch (err) {
+          callbacks.onError(err as Error);
+        }
+      }
+    )
+  );
+
+  const invoicesPath = `users/${uid}/invoices`;
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'users', uid, 'invoices'), where('uid', '==', uid)),
+      (snap) => {
+        const items: BusinessInvoice[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          const rawCur = d.currency as CurrencyCode;
+          const status = ['draft', 'sent', 'paid', 'overdue'].includes(d.status) ? d.status : 'draft';
+          return {
+            id: docSnap.id,
+            uid: d.uid,
+            ventureId: typeof d.ventureId === 'string' ? d.ventureId : '',
+            clientName: typeof d.clientName === 'string' ? d.clientName : '',
+            title: typeof d.title === 'string' ? d.title : '',
+            amount: Number(d.amount ?? 0),
+            currency: VALID_CURRENCY_SET.has(rawCur) ? rawCur : 'USD',
+            status,
+            dueDate: typeof d.dueDate === 'string' ? d.dueDate : '',
+            issueDate: typeof d.issueDate === 'string' ? d.issueDate : '',
+            notes: typeof d.notes === 'string' ? d.notes : '',
+            createdAtMs: toMillis(d.createdAt),
+            updatedAtMs: toMillis(d.updatedAt),
+          };
+        });
+        callbacks.onInvoices(items);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, invoicesPath);
+        } catch (err) {
+          callbacks.onError(err as Error);
+        }
+      }
+    )
+  );
+
+  const businessExpensesPath = `users/${uid}/businessExpenses`;
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'users', uid, 'businessExpenses'), where('uid', '==', uid)),
+      (snap) => {
+        const validCategories = new Set<BusinessCategory>([
+          'sales',
+          'services',
+          'consulting',
+          'digital',
+          'retainer',
+          'software',
+          'marketing',
+          'supplies',
+          'contractors',
+          'other',
+        ]);
+        const items: BusinessExpense[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          const rawCur = d.currency as CurrencyCode;
+          const category: BusinessCategory = validCategories.has(d.category as BusinessCategory)
+            ? (d.category as BusinessCategory)
+            : 'other';
+          const entryType: BusinessEntryType = d.type === 'income' ? 'income' : 'expense';
+          return {
+            id: docSnap.id,
+            uid: d.uid,
+            ventureId: typeof d.ventureId === 'string' ? d.ventureId : '',
+            type: entryType,
+            accountId: typeof d.accountId === 'string' ? d.accountId : '',
+            name: typeof d.name === 'string' ? d.name : '',
+            amount: Number(d.amount ?? 0),
+            currency: VALID_CURRENCY_SET.has(rawCur) ? rawCur : 'USD',
+            category,
+            date: typeof d.date === 'string' ? d.date : '',
+            taxDeductible: Boolean(d.taxDeductible),
+            notes: typeof d.notes === 'string' ? d.notes : '',
+            createdAtMs: toMillis(d.createdAt),
+            updatedAtMs: toMillis(d.updatedAt),
+          };
+        });
+        callbacks.onBusinessExpenses(items);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, businessExpensesPath);
+        } catch (err) {
+          callbacks.onError(err as Error);
+        }
+      }
+    )
+  );
+
+  return () => {
+    unsubs.forEach((fn) => fn());
+  };
+}
+
+export async function updateUserCurrency(uid: string, currency: CurrencyCode): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', uid), {
+      currency,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateUserLanguage(uid: string, language: LanguageCode): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', uid), {
+      language,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateUserTheme(uid: string, theme: ThemeMode): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', uid), {
+      theme,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateUserPaydayDay(uid: string, paydayDay: number): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', uid), {
+      paydayDay: clampPaydayDay(paydayDay),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateUserExchangeRates(
+  uid: string,
+  exchangeRates: ExchangeRatesMap
+): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', uid), {
+      exchangeRates: resolveExchangeRates(exchangeRates),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function saveTransactionAtomic(
+  uid: string,
+  input: TransactionInput,
+  existingTx?: Transaction | null,
+  existingCategories: Category[] = []
+): Promise<string> {
+  const txId = existingTx ? existingTx.id : generateSafeId('tx');
+  const txPath = `users/${uid}/transactions/${txId}`;
+
+  const resolvedCatType: CategoryType = input.type === 'income' ? 'income' : 'expense';
+  const trimmedInlineName = input.inlineCategoryName?.trim().slice(0, 50) ?? '';
+  let resolvedCategoryId =
+    input.type === 'transfer' ? input.categoryId || 'transfer' : input.categoryId;
+  let newCategorySpec: {
+    id: string;
+    name: string;
+    type: CategoryType;
+    color: string;
+  } | null = null;
+
+  if (trimmedInlineName) {
+    const existingMatch = existingCategories.find(
+      (c) =>
+        c.type === resolvedCatType &&
+        c.name.trim().toLowerCase() === trimmedInlineName.toLowerCase()
+    );
+    if (existingMatch) {
+      resolvedCategoryId = existingMatch.id;
+    } else {
+      const catId = generateSafeId('cat');
+      resolvedCategoryId = catId;
+      newCategorySpec = {
+        id: catId,
+        name: trimmedInlineName,
+        type: resolvedCatType,
+        color: input.inlineCategoryColor || '#38BDF8',
+      };
+    }
+  }
+
+  try {
+    await runTransaction(db, async (trx) => {
+      const touchedAccountIds = Array.from(
+        new Set(
+          [
+            input.accountId,
+            input.type === 'transfer' && input.toAccountId ? input.toAccountId : '',
+            existingTx?.accountId ?? '',
+            existingTx?.type === 'transfer' && existingTx.toAccountId ? existingTx.toAccountId : '',
+          ].filter(Boolean)
+        )
+      );
+
+      // All reads first per Firestore transaction requirements
+      const [userSnap, ...accountSnaps] = await Promise.all([
+        trx.get(doc(db, 'users', uid)),
+        ...touchedAccountIds.map((accId) => trx.get(doc(db, 'users', uid, 'accounts', accId))),
+      ]);
+
+      const userData = userSnap.exists() ? userSnap.data() : {};
+      const profileCur: CurrencyCode = VALID_CURRENCY_SET.has(userData?.currency)
+        ? userData.currency
+        : 'USD';
+      const rates = resolveExchangeRates(userData?.exchangeRates);
+
+      const accountCurrencyMap: Record<string, CurrencyCode> = {};
+      for (let i = 0; i < touchedAccountIds.length; i++) {
+        const accSnap = accountSnaps[i];
+        const accId = touchedAccountIds[i];
+        if (!accId || !accSnap || !accSnap.exists()) {
+          throw new Error(`Referenced account (${accId ?? 'unknown'}) no longer exists.`);
+        }
+        const rawCur = accSnap.data().currency as CurrencyCode;
+        accountCurrencyMap[accId] = VALID_CURRENCY_SET.has(rawCur) ? rawCur : profileCur;
+      }
+
+      const resolvedTxCurrency: CurrencyCode =
+        input.currency ?? accountCurrencyMap[input.accountId] ?? profileCur;
+
+      const deltas = computeTransactionBalanceDeltas(
+        { ...input, currency: resolvedTxCurrency },
+        existingTx,
+        accountCurrencyMap,
+        rates,
+        profileCur
+      );
+
+      for (let i = 0; i < touchedAccountIds.length; i++) {
+        const accSnap = accountSnaps[i];
+        const accId = touchedAccountIds[i];
+        if (!accSnap || !accSnap.exists() || !accId) continue;
+        const currentBalance = Number(accSnap.data().balance ?? 0);
+        const delta = deltas[accId] ?? 0;
+        const nextBalance = Math.round((currentBalance + delta) * 10000) / 10000;
+        trx.update(accSnap.ref, {
+          balance: nextBalance,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (newCategorySpec) {
+        const catRef = doc(db, 'users', uid, 'categories', newCategorySpec.id);
+        trx.set(catRef, {
+          uid,
+          name: newCategorySpec.name,
+          type: newCategorySpec.type,
+          color: newCategorySpec.color,
+          isDefault: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const txRef = doc(db, 'users', uid, 'transactions', txId);
+      const payload = {
+        uid,
+        type: input.type,
+        amount: Math.round(input.amount * 10000) / 10000,
+        currency: resolvedTxCurrency,
+        categoryId: resolvedCategoryId,
+        accountId: input.accountId,
+        toAccountId: input.type === 'transfer' ? input.toAccountId : '',
+        recurringId: input.recurringId ?? existingTx?.recurringId ?? '',
+        loanId: input.loanId ?? existingTx?.loanId ?? '',
+        date: input.date,
+        merchant: input.merchant.trim().slice(0, 100),
+        notes: input.notes.trim().slice(0, 500),
+        updatedAt: serverTimestamp(),
+      };
+
+      if (existingTx) {
+        trx.update(txRef, payload);
+      } else {
+        trx.set(txRef, {
+          ...payload,
+          createdAt: serverTimestamp(),
+        });
+      }
+    });
+
+    return txId;
+  } catch (error) {
+    handleFirestoreError(error, existingTx ? OperationType.UPDATE : OperationType.CREATE, txPath);
+  }
+}
+
+export async function deleteTransactionAtomic(uid: string, existingTx: Transaction): Promise<void> {
+  const txPath = `users/${uid}/transactions/${existingTx.id}`;
+
+  try {
+    await runTransaction(db, async (trx) => {
+      const touchedAccountIds = Array.from(
+        new Set(
+          [
+            existingTx.accountId,
+            existingTx.type === 'transfer' && existingTx.toAccountId ? existingTx.toAccountId : '',
+          ].filter(Boolean)
+        )
+      );
+
+      const [userSnap, ...accountSnaps] = await Promise.all([
+        trx.get(doc(db, 'users', uid)),
+        ...touchedAccountIds.map((accId) => trx.get(doc(db, 'users', uid, 'accounts', accId))),
+      ]);
+
+      const userData = userSnap.exists() ? userSnap.data() : {};
+      const profileCur: CurrencyCode = VALID_CURRENCY_SET.has(userData?.currency)
+        ? userData.currency
+        : 'USD';
+      const rates = resolveExchangeRates(userData?.exchangeRates);
+
+      const accountCurrencyMap: Record<string, CurrencyCode> = {};
+      for (let i = 0; i < touchedAccountIds.length; i++) {
+        const accSnap = accountSnaps[i];
+        const accId = touchedAccountIds[i];
+        if (!accId || !accSnap || !accSnap.exists()) {
+          throw new Error(`Referenced account (${accId ?? 'unknown'}) no longer exists.`);
+        }
+        const rawCur = accSnap.data().currency as CurrencyCode;
+        accountCurrencyMap[accId] = VALID_CURRENCY_SET.has(rawCur) ? rawCur : profileCur;
+      }
+
+      const deltas = computeDeleteBalanceDeltas(
+        existingTx,
+        accountCurrencyMap,
+        rates,
+        profileCur
+      );
+
+      for (let i = 0; i < touchedAccountIds.length; i++) {
+        const accSnap = accountSnaps[i];
+        const accId = touchedAccountIds[i];
+        if (!accSnap || !accSnap.exists() || !accId) continue;
+        const currentBalance = Number(accSnap.data().balance ?? 0);
+        const delta = deltas[accId] ?? 0;
+        const nextBalance = Math.round((currentBalance + delta) * 10000) / 10000;
+        trx.update(accSnap.ref, {
+          balance: nextBalance,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      trx.delete(doc(db, 'users', uid, 'transactions', existingTx.id));
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, txPath);
+  }
+}
+
+export async function saveAccount(
+  uid: string,
+  data: {
+    name: string;
+    type: AccountType;
+    currency?: CurrencyCode;
+    bankName?: BankCode;
+    customBankName?: string;
+    accountNumber?: string;
+    balance: number;
+  },
+  existingAccount?: Account | null
+): Promise<string> {
+  const accId = existingAccount ? existingAccount.id : generateSafeId('acc');
+  const path = `users/${uid}/accounts/${accId}`;
+
+  const bankName: BankCode =
+    data.bankName && VALID_BANK_SET.has(data.bankName) ? data.bankName : 'none';
+  const customBankName =
+    bankName === 'other' ? (data.customBankName ?? '').trim().slice(0, 60) : '';
+  const accountNumber = (data.accountNumber ?? '').trim().replace(/\s+/g, ' ').slice(0, 34);
+  const currency: CurrencyCode =
+    data.currency && VALID_CURRENCY_SET.has(data.currency)
+      ? data.currency
+      : existingAccount?.currency ?? 'USD';
+
+  try {
+    const batch = writeBatch(db);
+    const ref = doc(db, 'users', uid, 'accounts', accId);
+    if (existingAccount) {
+      batch.update(ref, {
+        name: data.name.trim().slice(0, 60),
+        type: data.type,
+        currency,
+        bankName,
+        customBankName,
+        accountNumber,
+        balance: Math.round(data.balance * 10000) / 10000,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(ref, {
+        uid,
+        name: data.name.trim().slice(0, 60),
+        type: data.type,
+        currency,
+        bankName,
+        customBankName,
+        accountNumber,
+        balance: Math.round(data.balance * 10000) / 10000,
+        archived: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return accId;
+  } catch (error) {
+    handleFirestoreError(error, existingAccount ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function setAccountArchived(
+  uid: string,
+  accountId: string,
+  archived: boolean
+): Promise<void> {
+  const path = `users/${uid}/accounts/${accountId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', uid, 'accounts', accountId), {
+      archived,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function createCustomCategory(
+  uid: string,
+  data: { name: string; type: CategoryType; color: string }
+): Promise<string> {
+  const catId = generateSafeId('cat');
+  const path = `users/${uid}/categories/${catId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'users', uid, 'categories', catId), {
+      uid,
+      name: data.name.trim().slice(0, 50),
+      type: data.type,
+      color: data.color,
+      isDefault: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return catId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function upsertBudget(
+  uid: string,
+  categoryId: string,
+  limit: number,
+  existingBudget?: Budget | null
+): Promise<void> {
+  const budgetId = existingBudget ? existingBudget.id : categoryId;
+  const path = `users/${uid}/budgets/${budgetId}`;
+
+  try {
+    const batch = writeBatch(db);
+    const ref = doc(db, 'users', uid, 'budgets', budgetId);
+    if (existingBudget) {
+      batch.update(ref, {
+        limit: Math.round(limit * 10000) / 10000,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(ref, {
+        uid,
+        categoryId,
+        limit: Math.round(limit * 10000) / 10000,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, existingBudget ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function removeBudget(uid: string, budgetId: string): Promise<void> {
+  const path = `users/${uid}/budgets/${budgetId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'users', uid, 'budgets', budgetId));
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveSubscription(
+  uid: string,
+  data: SubscriptionInput,
+  existingSub?: Subscription | null
+): Promise<string> {
+  const subId = existingSub ? existingSub.id : generateSafeId('sub');
+  const path = `users/${uid}/subscriptions/${subId}`;
+
+  try {
+    const batch = writeBatch(db);
+    const ref = doc(db, 'users', uid, 'subscriptions', subId);
+    const currency: CurrencyCode =
+      data.currency && VALID_CURRENCY_SET.has(data.currency)
+        ? data.currency
+        : existingSub?.currency ?? 'USD';
+
+    const payload = {
+      uid,
+      name: data.name.trim().slice(0, 80),
+      group: VALID_REC_GROUPS.has(data.group) ? data.group : 'subscriptions',
+      frequency: VALID_REC_FREQS.has(data.frequency) ? data.frequency : 'monthly',
+      subtype: VALID_REC_SUBTYPES.has(data.subtype) ? data.subtype : 'general',
+      amount: Math.round(data.amount * 10000) / 10000,
+      currency,
+      billingDay: Math.max(1, Math.min(31, Math.trunc(data.billingDay || 1))),
+      billingDayOfWeek: Math.max(1, Math.min(7, Math.trunc(data.billingDayOfWeek || 1))),
+      remindDaysBefore: Math.trunc(data.remindDaysBefore),
+      categoryId: data.categoryId,
+      accountId: data.accountId,
+      active: Boolean(data.active),
+      notes: data.notes.trim().slice(0, 300),
+      updatedAt: serverTimestamp(),
+    };
+
+    if (existingSub) {
+      batch.update(ref, payload);
+    } else {
+      batch.set(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return subId;
+  } catch (error) {
+    handleFirestoreError(error, existingSub ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function toggleSubscriptionActive(
+  uid: string,
+  subscriptionId: string,
+  active: boolean
+): Promise<void> {
+  const path = `users/${uid}/subscriptions/${subscriptionId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', uid, 'subscriptions', subscriptionId), {
+      active,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteSubscription(uid: string, subscriptionId: string): Promise<void> {
+  const path = `users/${uid}/subscriptions/${subscriptionId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'users', uid, 'subscriptions', subscriptionId));
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveGoal(
+  uid: string,
+  data: GoalInput,
+  existingGoal?: Goal | null
+): Promise<string> {
+  const goalId = existingGoal ? existingGoal.id : generateSafeId('goal');
+  const path = `users/${uid}/goals/${goalId}`;
+  try {
+    const batch = writeBatch(db);
+    const ref = doc(db, 'users', uid, 'goals', goalId);
+    const payload = {
+      uid,
+      name: data.name.trim().slice(0, 80),
+      category: VALID_GOAL_CATS.has(data.category) ? data.category : 'general',
+      targetAmount: Math.round(data.targetAmount * 10000) / 10000,
+      currentAmount: Math.round(data.currentAmount * 10000) / 10000,
+      currency: VALID_CURRENCY_SET.has(data.currency) ? data.currency : 'USD',
+      targetDate: data.targetDate ?? '',
+      linkedAccountId: data.linkedAccountId ?? '',
+      notes: data.notes.trim().slice(0, 300),
+      updatedAt: serverTimestamp(),
+    };
+    if (existingGoal) {
+      batch.update(ref, payload);
+    } else {
+      batch.set(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return goalId;
+  } catch (error) {
+    handleFirestoreError(error, existingGoal ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function contributeToGoalAtomic(
+  uid: string,
+  goalId: string,
+  addAmount: number,
+  deductAccountId?: string
+): Promise<void> {
+  const path = `users/${uid}/goals/${goalId}`;
+  try {
+    await runTransaction(db, async (trx) => {
+      const userRef = doc(db, 'users', uid);
+      const goalRef = doc(db, 'users', uid, 'goals', goalId);
+      const accRef = deductAccountId ? doc(db, 'users', uid, 'accounts', deductAccountId) : null;
+
+      const [userSnap, goalSnap, accSnap] = await Promise.all([
+        trx.get(userRef),
+        trx.get(goalRef),
+        accRef ? trx.get(accRef) : Promise.resolve(null),
+      ]);
+
+      if (!goalSnap.exists()) {
+        throw new Error('Goal no longer exists.');
+      }
+
+      const userData = userSnap.exists() ? userSnap.data() : {};
+      const profileCur: CurrencyCode = VALID_CURRENCY_SET.has(userData?.currency)
+        ? userData.currency
+        : 'USD';
+      const rates = resolveExchangeRates(userData?.exchangeRates);
+
+      const goalData = goalSnap.data();
+      const goalCur: CurrencyCode = VALID_CURRENCY_SET.has(goalData.currency)
+        ? goalData.currency
+        : profileCur;
+      const nextCurrent = Math.round((Number(goalData.currentAmount ?? 0) + addAmount) * 10000) / 10000;
+
+      if (accRef && accSnap) {
+        if (!accSnap.exists()) {
+          throw new Error('Selected funding account no longer exists.');
+        }
+        const accData = accSnap.data();
+        const accCur: CurrencyCode = VALID_CURRENCY_SET.has(accData.currency)
+          ? accData.currency
+          : profileCur;
+        const debitInAccCurrency = convertCurrency(addAmount, goalCur, accCur, rates);
+        const nextBal = Math.round((Number(accData.balance ?? 0) - debitInAccCurrency) * 10000) / 10000;
+        trx.update(accRef, {
+          balance: nextBal,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      trx.update(goalRef, {
+        currentAmount: nextCurrent,
+        updatedAt: serverTimestamp(),
+      });
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteGoal(uid: string, goalId: string): Promise<void> {
+  const path = `users/${uid}/goals/${goalId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'users', uid, 'goals', goalId));
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveLoan(
+  uid: string,
+  data: LoanInput,
+  existingLoan?: Loan | null
+): Promise<string> {
+  const loanId = existingLoan ? existingLoan.id : generateSafeId('loan');
+  const path = `users/${uid}/loans/${loanId}`;
+  try {
+    const batch = writeBatch(db);
+    const ref = doc(db, 'users', uid, 'loans', loanId);
+    const payload = {
+      uid,
+      name: data.name.trim().slice(0, 80),
+      loanType: VALID_LOAN_TYPES.has(data.loanType) ? data.loanType : 'personal',
+      principalAmount: Math.round(data.principalAmount * 10000) / 10000,
+      remainingBalance: Math.round(data.remainingBalance * 10000) / 10000,
+      interestRate: Math.round(data.interestRate * 1000) / 1000,
+      monthlyPayment: Math.round(data.monthlyPayment * 10000) / 10000,
+      dueDay: Math.max(1, Math.min(31, Math.trunc(data.dueDay || 1))),
+      currency: VALID_CURRENCY_SET.has(data.currency) ? data.currency : 'USD',
+      linkedAccountId: data.linkedAccountId ?? '',
+      notes: data.notes.trim().slice(0, 300),
+      updatedAt: serverTimestamp(),
+    };
+    if (existingLoan) {
+      batch.update(ref, payload);
+    } else {
+      batch.set(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return loanId;
+  } catch (error) {
+    handleFirestoreError(error, existingLoan ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function recordLoanPaymentAtomic(
+  uid: string,
+  loanId: string,
+  paymentAmount: number,
+  dateISO: string,
+  payFromAccountId?: string,
+  categoryId = 'cat_housing'
+): Promise<void> {
+  const path = `users/${uid}/loans/${loanId}`;
+  try {
+    await runTransaction(db, async (trx) => {
+      const userRef = doc(db, 'users', uid);
+      const loanRef = doc(db, 'users', uid, 'loans', loanId);
+      const accRef = payFromAccountId ? doc(db, 'users', uid, 'accounts', payFromAccountId) : null;
+
+      const [userSnap, loanSnap, accSnap] = await Promise.all([
+        trx.get(userRef),
+        trx.get(loanRef),
+        accRef ? trx.get(accRef) : Promise.resolve(null),
+      ]);
+
+      if (!loanSnap.exists()) {
+        throw new Error('Loan no longer exists.');
+      }
+
+      const userData = userSnap.exists() ? userSnap.data() : {};
+      const profileCur: CurrencyCode = VALID_CURRENCY_SET.has(userData?.currency)
+        ? userData.currency
+        : 'USD';
+      const rates = resolveExchangeRates(userData?.exchangeRates);
+
+      const loanData = loanSnap.data();
+      const loanCur: CurrencyCode = VALID_CURRENCY_SET.has(loanData.currency)
+        ? loanData.currency
+        : profileCur;
+      const nextRemaining = Math.max(
+        0,
+        Math.round((Number(loanData.remainingBalance ?? 0) - paymentAmount) * 10000) / 10000
+      );
+
+      trx.update(loanRef, {
+        remainingBalance: nextRemaining,
+        updatedAt: serverTimestamp(),
+      });
+
+      if (accRef && accSnap && payFromAccountId) {
+        if (!accSnap.exists()) {
+          throw new Error('Selected payment account no longer exists.');
+        }
+        const accData = accSnap.data();
+        const accCur: CurrencyCode = VALID_CURRENCY_SET.has(accData.currency)
+          ? accData.currency
+          : profileCur;
+        const debitAmount =
+          Math.round(convertCurrency(paymentAmount, loanCur, accCur, rates) * 10000) / 10000;
+        const nextBal = Math.round((Number(accData.balance ?? 0) - debitAmount) * 10000) / 10000;
+
+        trx.update(accRef, {
+          balance: nextBal,
+          updatedAt: serverTimestamp(),
+        });
+
+        const txId = generateSafeId('tx');
+        trx.set(doc(db, 'users', uid, 'transactions', txId), {
+          uid,
+          type: 'expense',
+          amount: debitAmount,
+          currency: accCur,
+          categoryId: categoryId || 'cat_housing',
+          accountId: payFromAccountId,
+          toAccountId: '',
+          recurringId: '',
+          loanId,
+          date: dateISO,
+          merchant: String(loanData.name ?? 'Loan Payment').slice(0, 100),
+          notes: 'Loan payment',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteLoan(uid: string, loanId: string): Promise<void> {
+  const path = `users/${uid}/loans/${loanId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'users', uid, 'loans', loanId));
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function importBackupAtomic(
+  uid: string,
+  payload: BackupPayload
+): Promise<void> {
+  const basePath = `users/${uid}`;
+  try {
+    const setupBatch = writeBatch(db);
+    setupBatch.update(doc(db, 'users', uid), {
+      currency: payload.currency,
+      language: payload.language ?? 'en',
+      theme: payload.theme ?? 'dark',
+      paydayDay: clampPaydayDay(payload.paydayDay),
+      exchangeRates: resolveExchangeRates(payload.exchangeRates),
+      initialized: true,
+      updatedAt: serverTimestamp(),
+    });
+
+    for (const acc of payload.accounts) {
+      setupBatch.set(doc(db, 'users', uid, 'accounts', acc.id), {
+        uid,
+        name: acc.name,
+        type: acc.type,
+        currency: acc.currency ?? payload.currency,
+        bankName: acc.bankName ?? 'none',
+        customBankName: acc.bankName === 'other' ? (acc.customBankName ?? '') : '',
+        accountNumber: acc.accountNumber ?? '',
+        balance: acc.balance,
+        archived: acc.archived,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    for (const cat of payload.categories) {
+      setupBatch.set(doc(db, 'users', uid, 'categories', cat.id), {
+        uid,
+        name: cat.name,
+        type: cat.type,
+        color: cat.color,
+        isDefault: cat.isDefault,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    for (const bud of payload.budgets) {
+      setupBatch.set(doc(db, 'users', uid, 'budgets', bud.id), {
+        uid,
+        categoryId: bud.categoryId,
+        limit: bud.limit,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    for (const sub of payload.subscriptions ?? []) {
+      setupBatch.set(doc(db, 'users', uid, 'subscriptions', sub.id), {
+        uid,
+        name: sub.name,
+        group: sub.group ?? 'subscriptions',
+        frequency: sub.frequency ?? 'monthly',
+        subtype: sub.subtype ?? 'general',
+        amount: sub.amount,
+        currency: sub.currency ?? payload.currency,
+        billingDay: sub.billingDay,
+        billingDayOfWeek: sub.billingDayOfWeek ?? 1,
+        remindDaysBefore: sub.remindDaysBefore,
+        categoryId: sub.categoryId,
+        accountId: sub.accountId,
+        active: sub.active,
+        notes: sub.notes,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    for (const goal of payload.goals ?? []) {
+      setupBatch.set(doc(db, 'users', uid, 'goals', goal.id), {
+        uid,
+        name: goal.name,
+        category: goal.category ?? 'general',
+        targetAmount: goal.targetAmount,
+        currentAmount: goal.currentAmount,
+        currency: goal.currency,
+        targetDate: goal.targetDate ?? '',
+        linkedAccountId: goal.linkedAccountId ?? '',
+        notes: goal.notes ?? '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    for (const loan of payload.loans ?? []) {
+      setupBatch.set(doc(db, 'users', uid, 'loans', loan.id), {
+        uid,
+        name: loan.name,
+        loanType: loan.loanType,
+        principalAmount: loan.principalAmount,
+        remainingBalance: loan.remainingBalance,
+        interestRate: loan.interestRate,
+        monthlyPayment: loan.monthlyPayment,
+        dueDay: loan.dueDay,
+        currency: loan.currency,
+        linkedAccountId: loan.linkedAccountId ?? '',
+        notes: loan.notes ?? '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await setupBatch.commit();
+
+    const CHUNK_SIZE = 250;
+    for (let i = 0; i < payload.transactions.length; i += CHUNK_SIZE) {
+      const chunk = payload.transactions.slice(i, i + CHUNK_SIZE);
+      const txBatch = writeBatch(db);
+      const touchedAccIds = new Set<string>();
+
+      for (const tx of chunk) {
+        touchedAccIds.add(tx.accountId);
+        if (tx.type === 'transfer' && tx.toAccountId) {
+          touchedAccIds.add(tx.toAccountId);
+        }
+        txBatch.set(doc(db, 'users', uid, 'transactions', tx.id), {
+          uid,
+          type: tx.type,
+          amount: tx.amount,
+          currency: tx.currency ?? payload.currency,
+          categoryId: tx.type === 'transfer' ? (tx.categoryId || 'transfer') : tx.categoryId,
+          accountId: tx.accountId,
+          toAccountId: tx.type === 'transfer' ? tx.toAccountId : '',
+          recurringId: tx.recurringId ?? '',
+          loanId: tx.loanId ?? '',
+          date: tx.date,
+          merchant: tx.merchant,
+          notes: tx.notes,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      for (const accId of touchedAccIds) {
+        txBatch.update(doc(db, 'users', uid, 'accounts', accId), {
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      await txBatch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, basePath);
+  }
+}
+
+export async function saveVenture(
+  uid: string,
+  data: { name: string; description: string; status: 'active' | 'paused' | 'completed'; currency: CurrencyCode; targetRevenue: number },
+  existing?: BusinessVenture | null
+): Promise<string> {
+  const id = existing ? existing.id : generateSafeId('ven');
+  const path = `users/${uid}/ventures/${id}`;
+  try {
+    const batch = writeBatch(db);
+    const ref = doc(db, 'users', uid, 'ventures', id);
+    const payload = {
+      uid,
+      name: data.name.trim().slice(0, 80),
+      description: data.description.trim().slice(0, 300),
+      status: data.status,
+      currency: VALID_CURRENCY_SET.has(data.currency) ? data.currency : 'USD',
+      targetRevenue: Math.round(data.targetRevenue * 10000) / 10000,
+      updatedAt: serverTimestamp(),
+    };
+    if (existing) {
+      batch.update(ref, payload);
+    } else {
+      batch.set(ref, { ...payload, createdAt: serverTimestamp() });
+    }
+    await batch.commit();
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, existing ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteVenture(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/ventures/${id}`;
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'users', uid, 'ventures', id));
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveInvoice(
+  uid: string,
+  data: { ventureId: string; clientName: string; title: string; amount: number; currency: CurrencyCode; status: 'draft' | 'sent' | 'paid' | 'overdue'; dueDate: string; issueDate: string; notes: string },
+  existing?: BusinessInvoice | null
+): Promise<string> {
+  const id = existing ? existing.id : generateSafeId('inv');
+  const path = `users/${uid}/invoices/${id}`;
+  try {
+    const batch = writeBatch(db);
+    const ref = doc(db, 'users', uid, 'invoices', id);
+    const payload = {
+      uid,
+      ventureId: data.ventureId,
+      clientName: data.clientName.trim().slice(0, 80),
+      title: data.title.trim().slice(0, 100),
+      amount: Math.round(data.amount * 10000) / 10000,
+      currency: VALID_CURRENCY_SET.has(data.currency) ? data.currency : 'USD',
+      status: data.status,
+      dueDate: data.dueDate,
+      issueDate: data.issueDate,
+      notes: data.notes.trim().slice(0, 300),
+      updatedAt: serverTimestamp(),
+    };
+    if (existing) {
+      batch.update(ref, payload);
+    } else {
+      batch.set(ref, { ...payload, createdAt: serverTimestamp() });
+    }
+    await batch.commit();
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, existing ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteInvoice(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/invoices/${id}`;
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'users', uid, 'invoices', id));
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveBusinessExpense(
+  uid: string,
+  data: {
+    ventureId: string;
+    type?: BusinessEntryType;
+    accountId?: string;
+    name: string;
+    amount: number;
+    currency: CurrencyCode;
+    category: BusinessCategory;
+    date: string;
+    taxDeductible: boolean;
+    notes: string;
+  },
+  existing?: BusinessExpense | null
+): Promise<string> {
+  const id = existing ? existing.id : generateSafeId(data.type === 'income' ? 'binc' : 'bexp');
+  const path = `users/${uid}/businessExpenses/${id}`;
+  const cleanAccountId = (data.accountId ?? '').trim().slice(0, 128);
+  const oldAccountId = (existing?.accountId ?? '').trim().slice(0, 128);
+  const entryType: BusinessEntryType = data.type === 'income' ? 'income' : 'expense';
+  const entryCur: CurrencyCode = VALID_CURRENCY_SET.has(data.currency) ? data.currency : 'USD';
+  const roundedAmount = Math.round(data.amount * 10000) / 10000;
+
+  try {
+    await runTransaction(db, async (trx) => {
+      const touchedAccountIds = Array.from(
+        new Set([cleanAccountId, oldAccountId].filter(Boolean))
+      );
+
+      // Perform all reads first per Firestore transaction rules
+      const [userSnap, ...accountSnaps] = await Promise.all([
+        trx.get(doc(db, 'users', uid)),
+        ...touchedAccountIds.map((accId) => trx.get(doc(db, 'users', uid, 'accounts', accId))),
+      ]);
+
+      const userData = userSnap.exists() ? userSnap.data() : {};
+      const profileCur: CurrencyCode = VALID_CURRENCY_SET.has(userData?.currency)
+        ? userData.currency
+        : 'USD';
+      const rates = resolveExchangeRates(userData?.exchangeRates);
+
+      const accountSnapMap = new Map<string, (typeof accountSnaps)[number]>();
+      const accountCurMap: Record<string, CurrencyCode> = {};
+
+      for (let i = 0; i < touchedAccountIds.length; i++) {
+        const accId = touchedAccountIds[i];
+        const snap = accountSnaps[i];
+        if (!accId || !snap || !snap.exists()) {
+          if (accId === cleanAccountId) {
+            throw new Error(`Selected bank account (${accId}) no longer exists.`);
+          }
+          continue;
+        }
+        accountSnapMap.set(accId, snap);
+        const rawCur = snap.data().currency as CurrencyCode;
+        accountCurMap[accId] = VALID_CURRENCY_SET.has(rawCur) ? rawCur : profileCur;
+      }
+
+      const deltas: Record<string, number> = {};
+      const addAccDelta = (accId: string, delta: number) => {
+        if (!accId || delta === 0) return;
+        deltas[accId] = Math.round(((deltas[accId] ?? 0) + delta) * 10000) / 10000;
+      };
+
+      // 1. Reverse previous entry's balance impact if editing an existing entry with an accountId
+      if (existing && oldAccountId && accountSnapMap.has(oldAccountId)) {
+        const oldAccCur = accountCurMap[oldAccountId] ?? profileCur;
+        const oldEntryCur: CurrencyCode = VALID_CURRENCY_SET.has(existing.currency)
+          ? existing.currency
+          : profileCur;
+        const oldConverted = convertCurrency(existing.amount, oldEntryCur, oldAccCur, rates);
+        const oldType: BusinessEntryType = existing.type === 'income' ? 'income' : 'expense';
+        // Reverse: if it was income, subtract; if it was expense, add back
+        addAccDelta(oldAccountId, oldType === 'income' ? -oldConverted : oldConverted);
+      }
+
+      // 2. Apply new entry's balance impact if a bank account is linked
+      if (cleanAccountId && accountSnapMap.has(cleanAccountId)) {
+        const newAccCur = accountCurMap[cleanAccountId] ?? profileCur;
+        const newConverted = convertCurrency(roundedAmount, entryCur, newAccCur, rates);
+        addAccDelta(cleanAccountId, entryType === 'income' ? newConverted : -newConverted);
+      }
+
+      // 3. Apply atomic balance updates to touched accounts
+      for (const [accId, snap] of accountSnapMap.entries()) {
+        const delta = deltas[accId] ?? 0;
+        if (delta === 0) continue;
+        const currentBal = Number(snap.data()?.balance ?? 0);
+        const nextBal = Math.round((currentBal + delta) * 10000) / 10000;
+        trx.update(snap.ref, {
+          balance: nextBal,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      // 4. Write the businessExpense document
+      const ref = doc(db, 'users', uid, 'businessExpenses', id);
+      const payload = {
+        uid,
+        ventureId: data.ventureId || '',
+        type: entryType,
+        accountId: cleanAccountId,
+        name: data.name.trim().slice(0, 80),
+        amount: roundedAmount,
+        currency: entryCur,
+        category: data.category,
+        date: data.date,
+        taxDeductible: Boolean(data.taxDeductible),
+        notes: data.notes.trim().slice(0, 300),
+        updatedAt: serverTimestamp(),
+      };
+      if (existing) {
+        trx.update(ref, payload);
+      } else {
+        trx.set(ref, { ...payload, createdAt: serverTimestamp() });
+      }
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, existing ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteBusinessExpense(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/businessExpenses/${id}`;
+  try {
+    await runTransaction(db, async (trx) => {
+      const expRef = doc(db, 'users', uid, 'businessExpenses', id);
+      const userRef = doc(db, 'users', uid);
+
+      const [userSnap, expSnap] = await Promise.all([trx.get(userRef), trx.get(expRef)]);
+      if (!expSnap.exists()) {
+        return;
+      }
+
+      const expData = expSnap.data();
+      const linkedAccId =
+        typeof expData.accountId === 'string' ? expData.accountId.trim() : '';
+
+      if (linkedAccId) {
+        const accRef = doc(db, 'users', uid, 'accounts', linkedAccId);
+        const accSnap = await trx.get(accRef);
+        if (accSnap.exists()) {
+          const userData = userSnap.exists() ? userSnap.data() : {};
+          const profileCur: CurrencyCode = VALID_CURRENCY_SET.has(userData?.currency)
+            ? userData.currency
+            : 'USD';
+          const rates = resolveExchangeRates(userData?.exchangeRates);
+
+          const accData = accSnap.data();
+          const accCur: CurrencyCode = VALID_CURRENCY_SET.has(accData.currency)
+            ? accData.currency
+            : profileCur;
+          const expCur: CurrencyCode = VALID_CURRENCY_SET.has(expData.currency)
+            ? expData.currency
+            : profileCur;
+          const expAmt = Number(expData.amount ?? 0);
+          const expType: BusinessEntryType = expData.type === 'income' ? 'income' : 'expense';
+          const convertedAmt = convertCurrency(expAmt, expCur, accCur, rates);
+          const reversalDelta = expType === 'income' ? -convertedAmt : convertedAmt;
+          const nextBal =
+            Math.round((Number(accData.balance ?? 0) + reversalDelta) * 10000) / 10000;
+
+          trx.update(accRef, {
+            balance: nextBal,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      trx.delete(expRef);
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

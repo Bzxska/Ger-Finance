@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ger Finance — Personal Finance & Wealth Tracker</title>
+    <meta
+      name="description"
+      content="Bilingual (English & Mongolian) Obsidian personal finance tracker with Cloud Firestore atomic balance sync, monthly subscription renewal alerts, category budgets, and CSV/JSON portability."
+    />
+    <meta property="og:title" content="Ger Finance — Personal Finance & Wealth Tracker" />
+    <meta
+      property="og:description"
+      content="Bilingual (English & Mongolian) Obsidian personal finance tracker with Cloud Firestore atomic balance sync, monthly subscription renewal alerts, category budgets, and CSV/JSON portability."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36' fill='none'%3E%3Crect x='1' y='1' width='34' height='34' rx='9' fill='%2312151E' stroke='%231F2433' stroke-width='1.5'/%3E%3Cpath d='M7 18.5L18 9.5L29 18.5' stroke='%23F8FAFC' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='18' cy='10.2' r='2.1' fill='%2338BDF8'/%3E%3Cpath d='M11 26V21.5M18 26V18.5M25 26V16.5' stroke='%2338BDF8' stroke-width='2.1' stroke-linecap='round'/%3E%3Cpath d='M8.5 26H27.5' stroke='%23E2E8F0' stroke-width='1.75' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <script>
+      (function () {
+        try {
+          var originalFetch = window.fetch;
+          var customFetch = originalFetch;
+          Object.defineProperty(window, 'fetch', {
+            get: function () {
+              return customFetch;
+            },
+            set: function (fn) {
+              customFetch = fn;
+            },
+            configurable: true,
+            enumerable: true,
+          });
+        } catch (e) {
+          // ignore if environment restricts property definition
+        }
+
+        try {
+          var t = window.localStorage.getItem('ger_finance_theme');
+          var isLight = t === 'light';
+          var isGlass = t === 'glass';
+          document.documentElement.classList.toggle('dark', !isLight && !isGlass);
+          document.documentElement.classList.toggle('glass', isGlass);
+          document.documentElement.style.colorScheme = isLight ? 'light' : 'dark';
+        } catch (e) {
+          document.documentElement.classList.add('dark');
+        }
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-[var(--ger-canvas)] text-[var(--ger-ink-secondary)] antialiased selection:bg-[var(--ger-accent)]/25 selection:text-[var(--ger-ink)]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

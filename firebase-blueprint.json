@@ -1,0 +1,693 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User workspace preferences and initialization state.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated user ID matching the document path.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "currency": {
+          "type": "string",
+          "description": "Preferred ISO 4217 display currency code.",
+          "enum": ["USD", "MNT", "EUR", "CNY"],
+          "minLength": 3,
+          "maxLength": 3
+        },
+        "language": {
+          "type": "string",
+          "description": "Preferred UI language code.",
+          "enum": ["en", "mn"],
+          "minLength": 2,
+          "maxLength": 2
+        },
+        "theme": {
+          "type": "string",
+          "description": "Preferred UI color theme mode.",
+          "enum": ["dark", "light", "glass"]
+        },
+        "paydayDay": {
+          "type": "integer",
+          "description": "Day of the month (1-28) when monthly pay cycles begin."
+        },
+        "exchangeRates": {
+          "type": "object",
+          "description": "Units per 1 USD for supported currencies (USD, MNT, EUR, CNY)."
+        },
+        "initialized": {
+          "type": "boolean",
+          "description": "Whether default categories and initial checking account have been provisioned."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user profile was last updated."
+        }
+      },
+      "required": ["uid", "currency", "initialized", "createdAt", "updatedAt"]
+    },
+    "Account": {
+      "title": "Account",
+      "description": "A financial account owned by a user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner user ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the account.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "type": {
+          "type": "string",
+          "description": "Account classification.",
+          "enum": ["checking", "savings", "credit", "cash", "investment"]
+        },
+        "currency": {
+          "type": "string",
+          "description": "Native currency code of the account.",
+          "enum": ["USD", "MNT", "EUR", "CNY"],
+          "minLength": 3,
+          "maxLength": 3
+        },
+        "bankName": {
+          "type": "string",
+          "description": "Financial institution, custom bank sentinel ('other'), or omitted ('none').",
+          "enum": ["khan", "tdb", "golomt", "xac", "state", "mbank", "bogd", "capitron", "arig", "transbank", "other", "none"]
+        },
+        "customBankName": {
+          "type": "string",
+          "description": "User-entered bank name when bankName is 'other'.",
+          "maxLength": 60
+        },
+        "accountNumber": {
+          "type": "string",
+          "description": "Optional account or IBAN number masked on display.",
+          "maxLength": 34,
+          "pattern": "^[a-zA-Z0-9 \\-]{0,34}$"
+        },
+        "balance": {
+          "type": "number",
+          "description": "Current balance in the account's native currency."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Whether the account is archived from active selection."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account was last updated."
+        }
+      },
+      "required": ["uid", "name", "type", "balance", "archived", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "An income or expense transaction category.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner user ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Category label.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "type": {
+          "type": "string",
+          "description": "Whether category applies to income or expense.",
+          "enum": ["income", "expense"]
+        },
+        "color": {
+          "type": "string",
+          "description": "Hex color token for charts.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "isDefault": {
+          "type": "boolean",
+          "description": "Whether this category was created automatically during onboarding."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when category was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when category was last updated."
+        }
+      },
+      "required": ["uid", "name", "type", "color", "isDefault", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "A financial ledger entry (expense, income, or transfer).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner user ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "description": "Transaction kind.",
+          "enum": ["expense", "income", "transfer"]
+        },
+        "amount": {
+          "type": "number",
+          "description": "Strictly positive transaction amount in transaction currency."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Transaction currency matching source account.",
+          "enum": ["USD", "MNT", "EUR", "CNY"],
+          "minLength": 3,
+          "maxLength": 3
+        },
+        "categoryId": {
+          "type": "string",
+          "description": "Referenced category ID or 'transfer' for uncategorized internal transfers.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountId": {
+          "type": "string",
+          "description": "Primary or source account ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toAccountId": {
+          "type": "string",
+          "description": "Destination account ID for internal transfers, or empty string for outgoing external transfers and non-transfers.",
+          "maxLength": 128
+        },
+        "recurringId": {
+          "type": "string",
+          "description": "Optional recurring expense ID linked when logging a bill payment.",
+          "maxLength": 128
+        },
+        "loanId": {
+          "type": "string",
+          "description": "Optional loan ID linked when logging a loan payment.",
+          "maxLength": 128
+        },
+        "date": {
+          "type": "string",
+          "description": "ISO calendar date YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "merchant": {
+          "type": "string",
+          "description": "Merchant name or transaction title.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional notes string.",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when transaction was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when transaction was last updated."
+        }
+      },
+      "required": ["uid", "type", "amount", "categoryId", "accountId", "toAccountId", "date", "merchant", "notes", "createdAt", "updatedAt"]
+    },
+    "Budget": {
+      "title": "Budget",
+      "description": "Monthly spending limit for an expense category.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner user ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categoryId": {
+          "type": "string",
+          "description": "Referenced expense category ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "limit": {
+          "type": "number",
+          "description": "Strictly positive monthly budget cap."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when budget was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when budget was last updated."
+        }
+      },
+      "required": ["uid", "categoryId", "limit", "createdAt", "updatedAt"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Recurring monthly or weekly fixed expense with billing schedule and reminder window.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner user ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Fixed or recurring expense name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "group": {
+          "type": "string",
+          "description": "Recurring expense group classification.",
+          "enum": ["subscriptions", "memberships", "housing_utilities"]
+        },
+        "frequency": {
+          "type": "string",
+          "description": "Billing cadence.",
+          "enum": ["monthly", "weekly"]
+        },
+        "subtype": {
+          "type": "string",
+          "description": "Optional preset bill subtype.",
+          "enum": ["general", "rent", "electricity", "water", "internet", "phone", "fitness", "software"]
+        },
+        "amount": {
+          "type": "number",
+          "description": "Recurring charge amount per billing period."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Currency of the recurring charge.",
+          "enum": ["USD", "MNT", "EUR", "CNY"],
+          "minLength": 3,
+          "maxLength": 3
+        },
+        "billingDay": {
+          "type": "integer",
+          "description": "Day of the month (1-31) when monthly recurring item renews."
+        },
+        "billingDayOfWeek": {
+          "type": "integer",
+          "description": "ISO weekday (1=Monday to 7=Sunday) when weekly recurring item renews."
+        },
+        "remindDaysBefore": {
+          "type": "integer",
+          "description": "Number of days before renewal to surface automatic alerts."
+        },
+        "categoryId": {
+          "type": "string",
+          "description": "Optional expense category ID.",
+          "maxLength": 128
+        },
+        "accountId": {
+          "type": "string",
+          "description": "Optional linked payment account ID.",
+          "maxLength": 128
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether renewal reminders are active."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional subscription notes.",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when subscription was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when subscription was last updated."
+        }
+      },
+      "required": ["uid", "name", "amount", "billingDay", "remindDaysBefore", "categoryId", "accountId", "active", "notes", "createdAt", "updatedAt"]
+    },
+    "Goal": {
+      "title": "Goal",
+      "description": "A personal savings goal with target amount, saved amount, currency, and optional target date.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner user ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Savings goal title.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "description": "Goal focus type.",
+          "enum": ["emergency", "housing", "travel", "education", "general"]
+        },
+        "targetAmount": {
+          "type": "number",
+          "description": "Target savings amount."
+        },
+        "currentAmount": {
+          "type": "number",
+          "description": "Amount saved so far."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Goal currency.",
+          "enum": ["USD", "MNT", "EUR", "CNY"],
+          "minLength": 3,
+          "maxLength": 3
+        },
+        "targetDate": {
+          "type": "string",
+          "description": "Optional ISO date YYYY-MM-DD or empty string.",
+          "maxLength": 10
+        },
+        "linkedAccountId": {
+          "type": "string",
+          "description": "Optional linked account ID.",
+          "maxLength": 128
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional goal notes.",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when goal was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when goal was last updated."
+        }
+      },
+      "required": ["uid", "name", "category", "targetAmount", "currentAmount", "currency", "targetDate", "linkedAccountId", "notes", "createdAt", "updatedAt"]
+    },
+    "Loan": {
+      "title": "Loan",
+      "description": "A loan, mortgage, or installment balance tracked with payoff progress.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner user ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Loan or mortgage name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "loanType": {
+          "type": "string",
+          "description": "Loan classification.",
+          "enum": ["mortgage", "auto", "personal", "installment"]
+        },
+        "principalAmount": {
+          "type": "number",
+          "description": "Original principal amount."
+        },
+        "remainingBalance": {
+          "type": "number",
+          "description": "Current remaining loan principal balance."
+        },
+        "interestRate": {
+          "type": "number",
+          "description": "Annual interest rate percentage (0-100)."
+        },
+        "monthlyPayment": {
+          "type": "number",
+          "description": "Expected monthly payment amount."
+        },
+        "dueDay": {
+          "type": "integer",
+          "description": "Monthly due day (1-31)."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Loan currency.",
+          "enum": ["USD", "MNT", "EUR", "CNY"],
+          "minLength": 3,
+          "maxLength": 3
+        },
+        "linkedAccountId": {
+          "type": "string",
+          "description": "Optional payment account ID.",
+          "maxLength": 128
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional loan notes.",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when loan was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when loan was last updated."
+        }
+      },
+      "required": ["uid", "name", "loanType", "principalAmount", "remainingBalance", "interestRate", "monthlyPayment", "dueDay", "currency", "linkedAccountId", "notes", "createdAt", "updatedAt"]
+    },
+    "Venture": {
+      "title": "Venture",
+      "description": "A side hustle or business venture tracked by the user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner user ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Venture name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional venture description.",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "description": "Venture operating status.",
+          "enum": ["active", "paused", "completed"]
+        },
+        "currency": {
+          "type": "string",
+          "description": "Venture currency.",
+          "enum": ["USD", "MNT", "EUR", "CNY"]
+        },
+        "targetRevenue": {
+          "type": "number",
+          "description": "Target revenue goal."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when venture was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when venture was last updated."
+        }
+      },
+      "required": ["uid", "name", "status", "currency", "targetRevenue", "createdAt", "updatedAt"]
+    },
+    "BusinessExpense": {
+      "title": "BusinessExpense",
+      "description": "A business income or operating expense transaction entry.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner user ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ventureId": {
+          "type": "string",
+          "description": "Associated venture ID or empty string for general business.",
+          "maxLength": 128
+        },
+        "type": {
+          "type": "string",
+          "description": "Business entry type (income or expense).",
+          "enum": ["income", "expense"]
+        },
+        "name": {
+          "type": "string",
+          "description": "Income source or expense vendor/title.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive entry amount."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Entry currency.",
+          "enum": ["USD", "MNT", "EUR", "CNY"]
+        },
+        "category": {
+          "type": "string",
+          "description": "Business income or expense category.",
+          "enum": ["sales", "services", "consulting", "digital", "retainer", "software", "marketing", "supplies", "contractors", "other"]
+        },
+        "date": {
+          "type": "string",
+          "description": "ISO date YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "taxDeductible": {
+          "type": "boolean",
+          "description": "Boolean flag reserved for future tax tracking."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional notes.",
+          "maxLength": 300
+        },
+        "accountId": {
+          "type": "string",
+          "description": "Optional linked bank account ID.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when entry was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when entry was last updated."
+        }
+      },
+      "required": ["uid", "ventureId", "name", "amount", "currency", "category", "date", "taxDeductible", "notes", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user workspace preferences and master ownership gate."
+    },
+    "/users/{userId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/Account" },
+      "description": "Financial accounts isolated per user."
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Income and expense categories isolated per user."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Ledger entries isolated per user."
+    },
+    "/users/{userId}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/Budget" },
+      "description": "Monthly category spending limits isolated per user."
+    },
+    "/users/{userId}/subscriptions/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/Subscription" },
+      "description": "Monthly and weekly fixed/recurring expenses isolated per user."
+    },
+    "/users/{userId}/goals/{goalId}": {
+      "schema": { "$ref": "#/entities/Goal" },
+      "description": "Savings goals isolated per user."
+    },
+    "/users/{userId}/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/Loan" },
+      "description": "Loans, mortgages, and installment balances isolated per user."
+    },
+    "/users/{userId}/ventures/{ventureId}": {
+      "schema": { "$ref": "#/entities/Venture" },
+      "description": "Side hustle and business ventures isolated per user."
+    },
+    "/users/{userId}/businessExpenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/BusinessExpense" },
+      "description": "Business income and expense transactions isolated per user."
+    }
+  }
+}

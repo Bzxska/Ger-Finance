@@ -1,0 +1,6 @@
+{
+  "name": "Ger Finance",
+  "description": "Obsidian-themed bilingual (English & Mongolian) personal finance tracker with Firebase Authentication, Cloud Firestore atomic balance sync, monthly subscriptions with renewal alerts, and CSV/JSON portability.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
