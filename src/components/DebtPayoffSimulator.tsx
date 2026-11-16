@@ -257,11 +257,11 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
             </div>
             <div className="space-y-1.5">
               <div className="h-2 w-full rounded-full bg-[var(--ger-track)] overflow-hidden">
-                <div className="h-full w-full rounded-full bg-[var(--ger-muted)]/40" />
+                <div className="h-full w-full rounded-full bg-black/75 dark:bg-[var(--ger-muted)]/40" />
               </div>
               <div className="h-2 w-full rounded-full bg-[var(--ger-track)] overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-[var(--ger-accent)] transition-all duration-300"
+                  className="h-full rounded-full bg-black dark:bg-[var(--ger-accent)] transition-all duration-300"
                   style={{ width: `${timelineRatioPct}%` }}
                 />
               </div>
