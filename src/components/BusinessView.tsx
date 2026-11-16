@@ -17,18 +17,21 @@ import {
   BusinessCategory,
   BusinessEntryType,
   BusinessExpense,
+  BusinessInvoice,
   BusinessVenture,
   CURRENCIES,
   CurrencyCode,
   DEFAULT_USD_EXCHANGE_RATES,
   UserProfile,
+  VentureDeleteMode,
 } from '../types/finance';
 import {
   deleteBusinessExpense,
-  deleteVenture,
+  deleteVentureWithCleanup,
   saveBusinessExpense,
   saveVenture,
 } from '../services/firestoreService';
+import { businessEntriesToCSV } from '../utils/export';
 import {
   localizeAccountType,
   localizeBankName,
@@ -51,6 +54,7 @@ import {
   shiftMonthKey,
 } from '../utils/finance';
 import {
+  AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
   BarChart3,
@@ -60,13 +64,16 @@ import {
   Check,
   Copy,
   DollarSign,
+  Download,
   Edit2,
   ListFilter,
   Pencil,
   Plus,
+  Printer,
   Search,
   Trash2,
   TrendingUp,
+  X,
 } from 'lucide-react';
 
 interface BusinessViewProps {
@@ -74,6 +81,7 @@ interface BusinessViewProps {
   profile: UserProfile;
   accounts: Account[];
   ventures: BusinessVenture[];
+  invoices?: BusinessInvoice[];
   businessExpenses: BusinessExpense[];
   onSaveAccount: (
     data: {
@@ -87,6 +95,7 @@ interface BusinessViewProps {
     },
     existing?: Account | null
   ) => Promise<void>;
+  onDeleteVentureWithCleanup?: (ventureId: string, mode: VentureDeleteMode) => Promise<void>;
   t: Translations;
   addToast: (type: 'success' | 'error' | 'info', title: string, message?: string) => void;
 }
@@ -121,8 +130,10 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
   profile,
   accounts,
   ventures,
+  invoices = [],
   businessExpenses,
   onSaveAccount,
+  onDeleteVentureWithCleanup,
   t,
   addToast,
 }) => {
@@ -179,6 +190,9 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
   const [bankAccNumber, setBankAccNumber] = useState('');
   const [bankAccBalance, setBankAccBalance] = useState('0');
   const [copiedAccountId, setCopiedAccountId] = useState<string | null>(null);
+
+  const [pendingDeleteVenture, setPendingDeleteVenture] = useState<BusinessVenture | null>(null);
+  const [deletingVentureBusy, setDeletingVentureBusy] = useState(false);
 
   const [processing, setProcessing] = useState(false);
 
@@ -458,16 +472,48 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
     }
   };
 
-  const handleDeleteVenture = async (id: string) => {
+  const handleConfirmDeleteVenture = async (mode: VentureDeleteMode) => {
+    if (!pendingDeleteVenture) return;
+    const targetId = pendingDeleteVenture.id;
+    setDeletingVentureBusy(true);
     try {
-      await deleteVenture(uid, id);
-      if (selectedVentureFilter === id) {
+      if (onDeleteVentureWithCleanup) {
+        await onDeleteVentureWithCleanup(targetId, mode);
+      } else {
+        await deleteVentureWithCleanup(uid, targetId, mode);
+        addToast(
+          'success',
+          mode === 'reassign' ? t.toasts.ventureReassigned : t.toasts.ventureEntriesDeleted
+        );
+      }
+      if (selectedVentureFilter === targetId) {
         setSelectedVentureFilter('all');
       }
-      addToast('success', isMn ? 'Төсөл устгагдлаа' : 'Venture deleted');
+      setPendingDeleteVenture(null);
     } catch {
       addToast('error', t.toasts.genericError);
+    } finally {
+      setDeletingVentureBusy(false);
     }
+  };
+
+  const handleExportBusinessCSV = () => {
+    const entriesToExport = activeSubTab === 'transactions' ? filteredTransactions : ventureScopedEntries;
+    const csv = businessEntriesToCSV(entriesToExport, ventures, accounts, profile.currency);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ger-finance-business-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    addToast('success', t.toasts.csvExported, t.toasts.csvExportedDesc(entriesToExport.length));
+  };
+
+  const handlePrintPnLReport = () => {
+    window.print();
   };
 
   // Business Entry (Income / Expense) Handlers
@@ -826,10 +872,18 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
   const activeCategoryOptions =
     entryType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
 
+  const selectedVentureLabel =
+    selectedVentureFilter === 'all'
+      ? isMn
+        ? 'Бүх төслүүд'
+        : 'All Ventures'
+      : ventures.find((v) => v.id === selectedVentureFilter)?.name ??
+        (isMn ? 'Ерөнхий бизнес' : 'General Business');
+
   return (
     <div className="space-y-6 pb-12">
       {/* Header & Primary Actions */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="no-print flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--ger-ink)] flex items-center gap-2.5">
             <Briefcase className="w-6 h-6 text-[var(--ger-ink)]" />
@@ -888,11 +942,29 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
             <Building className="w-3.5 h-3.5" />
             {t.business.newVentureBtn}
           </button>
+
+          <button
+            type="button"
+            onClick={handleExportBusinessCSV}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ger-surface)] border border-[var(--ger-border)] px-3 py-2.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>CSV</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handlePrintPnLReport}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ger-surface)] border border-[var(--ger-border)] px-3 py-2.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>{isMn ? 'P&L Тайлан' : 'P&L Report'}</span>
+          </button>
         </div>
       </div>
 
       {/* 4 KPI Cards (Matching DashboardView styling) */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="no-print grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <div className="flex items-center justify-between text-xs font-medium text-[var(--ger-muted)]">
             <span>{isMn ? 'Нийт бизнес орлого' : 'Total Business Income'}</span>
@@ -964,7 +1036,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
       </section>
 
       {/* Sub-Navigation Tabs */}
-      <div className="flex overflow-x-auto border-b border-[var(--ger-border)] gap-6">
+      <div className="no-print flex overflow-x-auto border-b border-[var(--ger-border)] gap-6">
         <button
           onClick={() => setActiveSubTab('overview')}
           className={`pb-3 text-sm font-medium transition-colors border-b-2 -mb-px whitespace-nowrap shrink-0 cursor-pointer ${
@@ -1034,7 +1106,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
 
       {/* TAB 1: OVERVIEW & GRAPHS */}
       {activeSubTab === 'overview' && (
-        <div className="space-y-6">
+        <div className="no-print space-y-6">
           {/* Row 1: 6-Month Cash Flow Chart + Venture Performance Comparison */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* 6-Month Business Cash Flow BarChart */}
@@ -1590,7 +1662,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
 
       {/* TAB 2: UNIFIED BUSINESS TRANSACTIONS LEDGER */}
       {activeSubTab === 'transactions' && (
-        <div className="space-y-4">
+        <div className="no-print space-y-4">
           {/* Filter Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] p-4">
             <div className="relative flex-1 max-w-md">
@@ -1763,7 +1835,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
 
       {/* TAB 3: BUSINESS INCOMES */}
       {activeSubTab === 'incomes' && (
-        <div className="space-y-4">
+        <div className="no-print space-y-4">
           {incomeEntries.length === 0 ? (
             <div className="p-12 text-center rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] space-y-4">
               <div className="w-12 h-12 mx-auto rounded-lg bg-[var(--ger-recessed)] flex items-center justify-center text-[var(--ger-ink)]">
@@ -1860,7 +1932,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
 
       {/* TAB 4: BUSINESS OPERATING EXPENSES (No Tax UI) */}
       {activeSubTab === 'expenses' && (
-        <div className="space-y-4">
+        <div className="no-print space-y-4">
           {expenseEntries.length === 0 ? (
             <div className="p-12 text-center rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] space-y-4">
               <div className="w-12 h-12 mx-auto rounded-lg bg-[var(--ger-recessed)] flex items-center justify-center text-[var(--ger-ink)]">
@@ -1955,7 +2027,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
 
       {/* TAB 5: BUSINESS VENTURES */}
       {activeSubTab === 'ventures' && (
-        <div className="space-y-4">
+        <div className="no-print space-y-4">
           {ventures.length === 0 ? (
             <div className="p-12 text-center rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] space-y-4">
               <div className="w-12 h-12 mx-auto rounded-lg bg-[var(--ger-recessed)] flex items-center justify-center text-[var(--ger-ink)]">
@@ -2092,7 +2164,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                             <Edit2 className="w-4 h-4" />
                           </button>
                           <button
-                            onClick={() => handleDeleteVenture(ven.id)}
+                            onClick={() => setPendingDeleteVenture(ven)}
                             className="p-1.5 text-[var(--ger-muted)] hover:text-[var(--ger-negative)] transition-colors cursor-pointer"
                             title={isMn ? 'Устгах' : 'Delete'}
                           >
@@ -2111,7 +2183,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
 
       {/* TAB 6: MONGOLIAN BANK ACCOUNTS & NUMBERS */}
       {activeSubTab === 'banks' && (
-        <div className="space-y-4">
+        <div className="no-print space-y-4">
           {renderBankDirectorySection()}
         </div>
       )}
@@ -2650,6 +2722,232 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
           </div>
         </div>
       )}
+      {/* Venture Delete & Cleanup Modal */}
+      {pendingDeleteVenture && (
+        (() => {
+          const linkedEntriesCount = businessExpenses.filter(
+            (b) => b.ventureId === pendingDeleteVenture.id
+          ).length;
+          const linkedInvoicesCount = invoices.filter(
+            (i) => i.ventureId === pendingDeleteVenture.id
+          ).length;
+
+          return (
+            <div
+              className="no-print fixed inset-0 z-50 bg-[var(--ger-overlay)] flex items-center justify-center p-4 backdrop-blur-xs"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-venture-modal-title"
+            >
+              <div className="rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] w-full max-w-lg p-6 space-y-5 shadow-xl">
+                <div className="flex items-start justify-between gap-3 border-b border-[var(--ger-border)] pb-3">
+                  <div className="flex items-start gap-3">
+                    <div className="rounded-lg bg-[var(--ger-negative)]/12 p-2 text-[var(--ger-negative)] shrink-0">
+                      <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div>
+                      <h2
+                        id="delete-venture-modal-title"
+                        className="text-lg font-semibold text-[var(--ger-ink)]"
+                      >
+                        {isMn
+                          ? `Төсөл устгах: ${pendingDeleteVenture.name}`
+                          : `Delete Venture: ${pendingDeleteVenture.name}`}
+                      </h2>
+                      <p className="mt-1 text-xs text-[var(--ger-muted)] leading-relaxed">
+                        {isMn
+                          ? `Энэ төсөлд ${linkedEntriesCount} гүйлгээ болон ${linkedInvoicesCount} нэхэмжлэх холбогдсон байна. Холбоотой бүртгэлүүдийг хэрхэн шийдвэрлэхээ сонгоно уу.`
+                          : `${linkedEntriesCount} business entries and ${linkedInvoicesCount} invoices are linked to this venture. Choose how to handle linked records.`}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => !deletingVentureBusy && setPendingDeleteVenture(null)}
+                    disabled={deletingVentureBusy}
+                    className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="space-y-3">
+                  <button
+                    type="button"
+                    disabled={deletingVentureBusy}
+                    onClick={() => void handleConfirmDeleteVenture('reassign')}
+                    className="w-full text-left rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)]/70 p-4 hover:border-[var(--ger-accent)]/60 hover:bg-[var(--ger-hover)] transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    <p className="text-sm font-semibold text-[var(--ger-ink)]">
+                      {isMn
+                        ? 'Гүйлгээг "Ерөнхий бизнес" рүү шилжүүлж хадгалах'
+                        : 'Reassign entries to General Business & delete venture'}
+                    </p>
+                    <p className="mt-1 text-xs text-[var(--ger-muted)]">
+                      {isMn
+                        ? 'Орлого, зардлын гүйлгээ болон банкны үлдэгдэл хэвээр хадгалагдана.'
+                        : 'Keeps all income/expense entries intact under General Business and preserves bank balances.'}
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={deletingVentureBusy}
+                    onClick={() => void handleConfirmDeleteVenture('delete_entries')}
+                    className="w-full text-left rounded-xl border border-[var(--ger-negative)]/35 bg-[var(--ger-negative)]/8 p-4 hover:border-[var(--ger-negative)] hover:bg-[var(--ger-negative)]/15 transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    <p className="text-sm font-semibold text-[var(--ger-negative)]">
+                      {isMn
+                        ? 'Төсөл ба бүх холбоотой гүйлгээг устгах (Дансны үлдэгдэл сэргээнэ)'
+                        : 'Delete venture & all linked entries (Restore account balances)'}
+                    </p>
+                    <p className="mt-1 text-xs text-[var(--ger-muted)]">
+                      {isMn
+                        ? 'Холбоотой бүх орлого, зарлага болон нэхэмжлэхийг устгаж, банкны үлдэгдлийг буцаан тооцно.'
+                        : 'Removes all linked entries and atomically reverses their impact on linked bank accounts.'}
+                    </p>
+                  </button>
+                </div>
+
+                <div className="flex justify-end pt-2 border-t border-[var(--ger-border)]">
+                  <button
+                    type="button"
+                    disabled={deletingVentureBusy}
+                    onClick={() => setPendingDeleteVenture(null)}
+                    className="rounded-lg border border-[var(--ger-border)] px-4 py-2 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
+                  >
+                    {isMn ? 'Болих' : 'Cancel'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()
+      )}
+
+      {/* Printable Profit & Loss Statement Report */}
+      <section className="print-only space-y-6 p-4 text-slate-900">
+        <div className="border-b border-slate-300 pb-4 flex items-baseline justify-between">
+          <div>
+            <h1 className="text-2xl font-bold">
+              {isMn ? 'Ger Finance — Бизнесийн Ашиг Алдагдлын Тайлан (P&L)' : 'Ger Finance — Business Profit & Loss Report'}
+            </h1>
+            <p className="text-xs text-slate-600 mt-1">
+              {isMn ? 'Төсөл / Хамрах хүрээ' : 'Scope'}: {selectedVentureLabel} ·{' '}
+              {isMn ? 'Валют' : 'Display Currency'}: {profile.currency}
+            </p>
+          </div>
+          <span className="text-xs text-slate-600 font-num">
+            {new Date().toISOString().slice(0, 10)}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-4 gap-3">
+          <div className="border border-slate-300 rounded-lg p-3">
+            <p className="text-[11px] text-slate-600">
+              {isMn ? 'Нийт орлого' : 'Total Business Income'}
+            </p>
+            <p className="text-lg font-bold font-num mt-1">
+              +{formatCurrency(totalIncome, profile.currency)}
+            </p>
+          </div>
+          <div className="border border-slate-300 rounded-lg p-3">
+            <p className="text-[11px] text-slate-600">
+              {isMn ? 'Нийт зардал' : 'Operating Expenses'}
+            </p>
+            <p className="text-lg font-bold font-num mt-1">
+              -{formatCurrency(totalExpenses, profile.currency)}
+            </p>
+          </div>
+          <div className="border border-slate-300 rounded-lg p-3">
+            <p className="text-[11px] text-slate-600">
+              {isMn ? 'Цэвэр ашиг' : 'Net Profit'}
+            </p>
+            <p className="text-lg font-bold font-num mt-1">
+              {netProfit >= 0 ? '+' : '-'}
+              {formatCurrency(Math.abs(netProfit), profile.currency)}
+            </p>
+          </div>
+          <div className="border border-slate-300 rounded-lg p-3">
+            <p className="text-[11px] text-slate-600">
+              {isMn ? 'Ашгийн хувь' : 'Profit Margin'}
+            </p>
+            <p className="text-lg font-bold font-num mt-1">
+              {totalIncome > 0 ? `${profitMarginPct}%` : '—'}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-6">
+          <div>
+            <h2 className="text-sm font-bold border-b border-slate-300 pb-1.5 mb-2">
+              {isMn ? 'Орлогын бүтэц' : 'Revenue by Category'}
+            </h2>
+            <table className="w-full text-xs">
+              <tbody>
+                {incomeCategoryBreakdown.map((c) => (
+                  <tr key={c.category} className="border-b border-slate-200">
+                    <td className="py-1.5">{c.label}</td>
+                    <td className="py-1.5 text-right font-num">{c.pct}%</td>
+                    <td className="py-1.5 text-right font-semibold font-num">
+                      {formatCurrency(c.amount, profile.currency)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div>
+            <h2 className="text-sm font-bold border-b border-slate-300 pb-1.5 mb-2">
+              {isMn ? 'Зардлын бүтэц' : 'Operating Expenses by Category'}
+            </h2>
+            <table className="w-full text-xs">
+              <tbody>
+                {expenseCategoryBreakdown.map((c) => (
+                  <tr key={c.category} className="border-b border-slate-200">
+                    <td className="py-1.5">{c.label}</td>
+                    <td className="py-1.5 text-right font-num">{c.pct}%</td>
+                    <td className="py-1.5 text-right font-semibold font-num">
+                      {formatCurrency(c.amount, profile.currency)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <h2 className="text-sm font-bold border-b border-slate-300 pb-1.5 mb-2">
+            {isMn ? 'Бизнесийн гүйлгээний жагсаалт' : 'Business Ledger Entries'} ({ventureScopedEntries.length})
+          </h2>
+          <table className="w-full text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-slate-300 text-left">
+                <th className="py-1.5">{isMn ? 'Огноо' : 'Date'}</th>
+                <th className="py-1.5">{isMn ? 'Тайлбар' : 'Description'}</th>
+                <th className="py-1.5">{isMn ? 'Төрөл' : 'Type'}</th>
+                <th className="py-1.5">{isMn ? 'Ангилал' : 'Category'}</th>
+                <th className="py-1.5 text-right">{isMn ? 'Дүн' : 'Amount'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ventureScopedEntries.map((e) => (
+                <tr key={e.id} className="border-b border-slate-200">
+                  <td className="py-1.5 font-num">{e.date}</td>
+                  <td className="py-1.5">{e.name}</td>
+                  <td className="py-1.5">{e.resolvedType}</td>
+                  <td className="py-1.5">{getBusinessCategoryLabel(e.category, profile.language)}</td>
+                  <td className="py-1.5 text-right font-num">
+                    {e.resolvedType === 'income' ? '+' : '-'}
+                    {formatCurrency(e.amount, e.currency)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 };

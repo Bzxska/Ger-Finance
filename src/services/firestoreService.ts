@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   query,
   runTransaction,
@@ -47,12 +48,15 @@ import {
   BusinessExpense,
   BusinessCategory,
   BusinessEntryType,
+  GoalContributionOptions,
+  VentureDeleteMode,
 } from '../types/finance';
 import {
   clampPaydayDay,
   computeDeleteBalanceDeltas,
   computeTransactionBalanceDeltas,
   convertCurrency,
+  getTodayISO,
   resolveExchangeRates,
 } from '../utils/finance';
 
@@ -157,25 +161,31 @@ export async function ensureUserInitialized(uid: string): Promise<void> {
       return;
     }
 
+    let initialCurrency: CurrencyCode = 'USD';
+    let initialTheme: ThemeMode = 'dark';
+    let initialLanguage: LanguageCode = 'en';
+    try {
+      const storedCur = window.localStorage.getItem('ger_finance_currency');
+      if (storedCur === 'USD' || storedCur === 'MNT' || storedCur === 'EUR' || storedCur === 'CNY') {
+        initialCurrency = storedCur;
+      }
+      const storedTheme = window.localStorage.getItem('ger_finance_theme');
+      if (storedTheme === 'light' || storedTheme === 'glass' || storedTheme === 'dark') {
+        initialTheme = storedTheme;
+      }
+      const storedLang = window.localStorage.getItem('ger_finance_lang');
+      if (storedLang === 'mn' || storedLang === 'en') {
+        initialLanguage = storedLang;
+      }
+    } catch {
+      // ignore storage errors
+    }
+
     const batch = writeBatch(db);
     if (!snap.exists()) {
-      let initialTheme: ThemeMode = 'dark';
-      let initialLanguage: LanguageCode = 'en';
-      try {
-        const storedTheme = window.localStorage.getItem('ger_finance_theme');
-        if (storedTheme === 'light' || storedTheme === 'glass' || storedTheme === 'dark') {
-          initialTheme = storedTheme;
-        }
-        const storedLang = window.localStorage.getItem('ger_finance_lang');
-        if (storedLang === 'mn' || storedLang === 'en') {
-          initialLanguage = storedLang;
-        }
-      } catch {
-        // ignore storage errors
-      }
       batch.set(userRef, {
         uid,
-        currency: 'USD',
+        currency: initialCurrency,
         language: initialLanguage,
         theme: initialTheme,
         paydayDay: 1,
@@ -198,7 +208,7 @@ export async function ensureUserInitialized(uid: string): Promise<void> {
         uid,
         name: 'Main Checking',
         type: 'checking',
-        currency: 'USD',
+        currency: initialCurrency,
         bankName: 'none',
         customBankName: '',
         accountNumber: '',
@@ -1061,6 +1071,224 @@ export async function createCustomCategory(
   }
 }
 
+export async function updateCustomCategory(
+  uid: string,
+  categoryId: string,
+  data: { name: string; type: CategoryType; color: string }
+): Promise<void> {
+  const path = `users/${uid}/categories/${categoryId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', uid, 'categories', categoryId), {
+      name: data.name.trim().slice(0, 50),
+      type: data.type,
+      color: data.color,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCategoryWithReassign(
+  uid: string,
+  categoryId: string,
+  replacementCategoryId: string
+): Promise<void> {
+  const path = `users/${uid}/categories/${categoryId}`;
+  try {
+    const [txSnap, subSnap, budSnap, replacementBudSnap] = await Promise.all([
+      getDocs(
+        query(
+          collection(db, 'users', uid, 'transactions'),
+          where('uid', '==', uid),
+          where('categoryId', '==', categoryId)
+        )
+      ),
+      getDocs(
+        query(
+          collection(db, 'users', uid, 'subscriptions'),
+          where('uid', '==', uid),
+          where('categoryId', '==', categoryId)
+        )
+      ),
+      getDocs(
+        query(
+          collection(db, 'users', uid, 'budgets'),
+          where('uid', '==', uid),
+          where('categoryId', '==', categoryId)
+        )
+      ),
+      getDoc(doc(db, 'users', uid, 'budgets', replacementCategoryId)),
+    ]);
+
+    const txDocs = txSnap.docs;
+    const TX_CHUNK = 140;
+    for (let i = 0; i < txDocs.length; i += TX_CHUNK) {
+      const chunk = txDocs.slice(i, i + TX_CHUNK);
+      const batch = writeBatch(db);
+      const touchedAccIds = new Set<string>();
+      for (const d of chunk) {
+        const txData = d.data();
+        if (typeof txData.accountId === 'string' && txData.accountId) {
+          touchedAccIds.add(txData.accountId);
+        }
+        if (txData.type === 'transfer' && typeof txData.toAccountId === 'string' && txData.toAccountId) {
+          touchedAccIds.add(txData.toAccountId);
+        }
+        batch.update(d.ref, {
+          categoryId: replacementCategoryId,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      for (const accId of touchedAccIds) {
+        batch.update(doc(db, 'users', uid, 'accounts', accId), {
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+
+    const batch = writeBatch(db);
+    for (const subDoc of subSnap.docs) {
+      batch.update(subDoc.ref, {
+        categoryId: replacementCategoryId,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    let transferredLimit = false;
+    for (const bDoc of budSnap.docs) {
+      const oldLimit = Number(bDoc.data()?.limit ?? 0);
+      if (!transferredLimit && !replacementBudSnap.exists() && oldLimit > 0) {
+        transferredLimit = true;
+        batch.set(doc(db, 'users', uid, 'budgets', replacementCategoryId), {
+          uid,
+          categoryId: replacementCategoryId,
+          limit: oldLimit,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      batch.delete(bDoc.ref);
+    }
+
+    batch.delete(doc(db, 'users', uid, 'categories', categoryId));
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function importTransactionsBatchAtomic(
+  uid: string,
+  inputs: TransactionInput[]
+): Promise<number> {
+  const path = `users/${uid}/transactions`;
+  if (inputs.length === 0) return 0;
+
+  try {
+    const CHUNK = 250;
+    let importedCount = 0;
+
+    for (let i = 0; i < inputs.length; i += CHUNK) {
+      const chunk = inputs.slice(i, i + CHUNK);
+      await runTransaction(db, async (trx) => {
+        const touchedAccountIds = Array.from(
+          new Set(
+            chunk
+              .flatMap((inp) => [
+                inp.accountId,
+                inp.type === 'transfer' && inp.toAccountId ? inp.toAccountId : '',
+              ])
+              .filter(Boolean)
+          )
+        );
+
+        const [userSnap, ...accountSnaps] = await Promise.all([
+          trx.get(doc(db, 'users', uid)),
+          ...touchedAccountIds.map((accId) => trx.get(doc(db, 'users', uid, 'accounts', accId))),
+        ]);
+
+        const userData = userSnap.exists() ? userSnap.data() : {};
+        const profileCur: CurrencyCode = VALID_CURRENCY_SET.has(userData?.currency)
+          ? userData.currency
+          : 'USD';
+        const rates = resolveExchangeRates(userData?.exchangeRates);
+
+        const accountCurrencyMap: Record<string, CurrencyCode> = {};
+        const netDeltas: Record<string, number> = {};
+
+        for (let j = 0; j < touchedAccountIds.length; j++) {
+          const accId = touchedAccountIds[j];
+          const snap = accountSnaps[j];
+          if (!accId || !snap || !snap.exists()) {
+            throw new Error(`Referenced account (${accId ?? 'unknown'}) no longer exists.`);
+          }
+          const rawCur = snap.data().currency as CurrencyCode;
+          accountCurrencyMap[accId] = VALID_CURRENCY_SET.has(rawCur) ? rawCur : profileCur;
+          netDeltas[accId] = 0;
+        }
+
+        for (const inp of chunk) {
+          const resolvedCur: CurrencyCode =
+            inp.currency ?? accountCurrencyMap[inp.accountId] ?? profileCur;
+          const rowDeltas = computeTransactionBalanceDeltas(
+            { ...inp, currency: resolvedCur },
+            null,
+            accountCurrencyMap,
+            rates,
+            profileCur
+          );
+          for (const [accId, d] of Object.entries(rowDeltas)) {
+            netDeltas[accId] = Math.round(((netDeltas[accId] ?? 0) + d) * 10000) / 10000;
+          }
+        }
+
+        for (let j = 0; j < touchedAccountIds.length; j++) {
+          const accId = touchedAccountIds[j];
+          const snap = accountSnaps[j];
+          if (!accId || !snap || !snap.exists()) continue;
+          const curBal = Number(snap.data().balance ?? 0);
+          const nextBal = Math.round((curBal + (netDeltas[accId] ?? 0)) * 10000) / 10000;
+          trx.update(snap.ref, {
+            balance: nextBal,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        for (const inp of chunk) {
+          const txId = generateSafeId('tx');
+          const resolvedCur: CurrencyCode =
+            inp.currency ?? accountCurrencyMap[inp.accountId] ?? profileCur;
+          trx.set(doc(db, 'users', uid, 'transactions', txId), {
+            uid,
+            type: inp.type,
+            amount: Math.round(inp.amount * 10000) / 10000,
+            currency: resolvedCur,
+            categoryId: inp.type === 'transfer' ? (inp.categoryId || 'transfer') : inp.categoryId,
+            accountId: inp.accountId,
+            toAccountId: inp.type === 'transfer' ? inp.toAccountId : '',
+            recurringId: inp.recurringId ?? '',
+            loanId: inp.loanId ?? '',
+            date: inp.date,
+            merchant: inp.merchant.trim().slice(0, 100),
+            notes: inp.notes.trim().slice(0, 500),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+      importedCount += chunk.length;
+    }
+
+    return importedCount;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
 export async function upsertBudget(
   uid: string,
   categoryId: string,
@@ -1223,7 +1451,8 @@ export async function contributeToGoalAtomic(
   uid: string,
   goalId: string,
   addAmount: number,
-  deductAccountId?: string
+  deductAccountId?: string,
+  options?: GoalContributionOptions
 ): Promise<void> {
   const path = `users/${uid}/goals/${goalId}`;
   try {
@@ -1231,11 +1460,19 @@ export async function contributeToGoalAtomic(
       const userRef = doc(db, 'users', uid);
       const goalRef = doc(db, 'users', uid, 'goals', goalId);
       const accRef = deductAccountId ? doc(db, 'users', uid, 'accounts', deductAccountId) : null;
+      const requestedCatId = (options?.categoryId || 'cat_housing').trim() || 'cat_housing';
+      const catRef = deductAccountId ? doc(db, 'users', uid, 'categories', requestedCatId) : null;
+      const fallbackCatRef =
+        deductAccountId && requestedCatId !== 'cat_housing'
+          ? doc(db, 'users', uid, 'categories', 'cat_housing')
+          : null;
 
-      const [userSnap, goalSnap, accSnap] = await Promise.all([
+      const [userSnap, goalSnap, accSnap, catSnap, fallbackCatSnap] = await Promise.all([
         trx.get(userRef),
         trx.get(goalRef),
         accRef ? trx.get(accRef) : Promise.resolve(null),
+        catRef ? trx.get(catRef) : Promise.resolve(null),
+        fallbackCatRef ? trx.get(fallbackCatRef) : Promise.resolve(null),
       ]);
 
       if (!goalSnap.exists()) {
@@ -1254,7 +1491,7 @@ export async function contributeToGoalAtomic(
         : profileCur;
       const nextCurrent = Math.round((Number(goalData.currentAmount ?? 0) + addAmount) * 10000) / 10000;
 
-      if (accRef && accSnap) {
+      if (accRef && accSnap && deductAccountId) {
         if (!accSnap.exists()) {
           throw new Error('Selected funding account no longer exists.');
         }
@@ -1262,10 +1499,34 @@ export async function contributeToGoalAtomic(
         const accCur: CurrencyCode = VALID_CURRENCY_SET.has(accData.currency)
           ? accData.currency
           : profileCur;
-        const debitInAccCurrency = convertCurrency(addAmount, goalCur, accCur, rates);
+        const debitInAccCurrency =
+          Math.round(convertCurrency(addAmount, goalCur, accCur, rates) * 10000) / 10000;
         const nextBal = Math.round((Number(accData.balance ?? 0) - debitInAccCurrency) * 10000) / 10000;
         trx.update(accRef, {
           balance: nextBal,
+          updatedAt: serverTimestamp(),
+        });
+
+        const resolvedCatId = catSnap?.exists()
+          ? requestedCatId
+          : fallbackCatSnap?.exists()
+            ? 'cat_housing'
+            : 'transfer';
+        const txId = generateSafeId('tx');
+        trx.set(doc(db, 'users', uid, 'transactions', txId), {
+          uid,
+          type: 'expense',
+          amount: debitInAccCurrency,
+          currency: accCur,
+          categoryId: resolvedCatId,
+          accountId: deductAccountId,
+          toAccountId: '',
+          recurringId: '',
+          loanId: '',
+          date: options?.dateISO || getTodayISO(),
+          merchant: String(goalData.name ?? 'Savings Goal').slice(0, 100),
+          notes: (options?.notes || 'Goal contribution').slice(0, 500),
+          createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
       }
@@ -1618,6 +1879,132 @@ export async function deleteVenture(uid: string, id: string): Promise<void> {
     const batch = writeBatch(db);
     batch.delete(doc(db, 'users', uid, 'ventures', id));
     await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteVentureWithCleanup(
+  uid: string,
+  ventureId: string,
+  mode: VentureDeleteMode
+): Promise<void> {
+  const path = `users/${uid}/ventures/${ventureId}`;
+  try {
+    const [expSnap, invSnap] = await Promise.all([
+      getDocs(
+        query(
+          collection(db, 'users', uid, 'businessExpenses'),
+          where('uid', '==', uid),
+          where('ventureId', '==', ventureId)
+        )
+      ),
+      getDocs(
+        query(
+          collection(db, 'users', uid, 'invoices'),
+          where('uid', '==', uid),
+          where('ventureId', '==', ventureId)
+        )
+      ),
+    ]);
+
+    const expDocs = expSnap.docs;
+
+    if (mode === 'reassign') {
+      const CHUNK = 350;
+      for (let i = 0; i < expDocs.length; i += CHUNK) {
+        const chunk = expDocs.slice(i, i + CHUNK);
+        const batch = writeBatch(db);
+        for (const d of chunk) {
+          batch.update(d.ref, {
+            ventureId: '',
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      }
+    } else {
+      const CHUNK = 200;
+      for (let i = 0; i < expDocs.length; i += CHUNK) {
+        const chunk = expDocs.slice(i, i + CHUNK);
+        await runTransaction(db, async (trx) => {
+          const touchedAccountIds = Array.from(
+            new Set(
+              chunk
+                .map((d) => {
+                  const acc = d.data()?.accountId;
+                  return typeof acc === 'string' ? acc.trim() : '';
+                })
+                .filter(Boolean)
+            )
+          );
+
+          const [userSnap, ...accSnaps] = await Promise.all([
+            trx.get(doc(db, 'users', uid)),
+            ...touchedAccountIds.map((accId) => trx.get(doc(db, 'users', uid, 'accounts', accId))),
+          ]);
+
+          const userData = userSnap.exists() ? userSnap.data() : {};
+          const profileCur: CurrencyCode = VALID_CURRENCY_SET.has(userData?.currency)
+            ? userData.currency
+            : 'USD';
+          const rates = resolveExchangeRates(userData?.exchangeRates);
+
+          const accSnapMap = new Map<string, (typeof accSnaps)[number]>();
+          const accCurMap: Record<string, CurrencyCode> = {};
+          const deltas: Record<string, number> = {};
+
+          for (let j = 0; j < touchedAccountIds.length; j++) {
+            const accId = touchedAccountIds[j];
+            const snap = accSnaps[j];
+            if (!accId || !snap || !snap.exists()) continue;
+            accSnapMap.set(accId, snap);
+            const rawCur = snap.data().currency as CurrencyCode;
+            accCurMap[accId] = VALID_CURRENCY_SET.has(rawCur) ? rawCur : profileCur;
+            deltas[accId] = 0;
+          }
+
+          for (const d of chunk) {
+            const expData = d.data();
+            const linkedAccId =
+              typeof expData.accountId === 'string' ? expData.accountId.trim() : '';
+            if (linkedAccId && accSnapMap.has(linkedAccId)) {
+              const accCur = accCurMap[linkedAccId] ?? profileCur;
+              const expCur: CurrencyCode = VALID_CURRENCY_SET.has(expData.currency)
+                ? expData.currency
+                : profileCur;
+              const expAmt = Number(expData.amount ?? 0);
+              const expType: BusinessEntryType = expData.type === 'income' ? 'income' : 'expense';
+              const convertedAmt = convertCurrency(expAmt, expCur, accCur, rates);
+              const reversalDelta = expType === 'income' ? -convertedAmt : convertedAmt;
+              deltas[linkedAccId] =
+                Math.round(((deltas[linkedAccId] ?? 0) + reversalDelta) * 10000) / 10000;
+            }
+          }
+
+          for (const [accId, snap] of accSnapMap.entries()) {
+            const delta = deltas[accId] ?? 0;
+            if (delta === 0) continue;
+            const nextBal = Math.round((Number(snap.data()?.balance ?? 0) + delta) * 10000) / 10000;
+            trx.update(snap.ref, {
+              balance: nextBal,
+              updatedAt: serverTimestamp(),
+            });
+          }
+
+          for (const d of chunk) {
+            trx.delete(d.ref);
+          }
+        });
+      }
+    }
+
+    const finalBatch = writeBatch(db);
+    for (const invDoc of invSnap.docs) {
+      finalBatch.delete(invDoc.ref);
+    }
+    finalBatch.delete(doc(db, 'users', uid, 'ventures', ventureId));
+    await finalBatch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

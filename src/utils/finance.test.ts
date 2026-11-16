@@ -37,13 +37,29 @@ import {
   validateSubscriptionInput,
   validateTransactionInput,
 } from './validation';
-import { createBackupJSON, parseAndValidateBackupJSON, transactionsToCSV } from './export';
+import {
+  buildImportPreviewRows,
+  detectColumnMapping,
+  normalizeCsvDate,
+  parseCSVText,
+  parseCsvAmount,
+  previewRowsToTransactionInputs,
+  suggestCategoryId,
+} from './csvImport';
+import {
+  businessEntriesToCSV,
+  createBackupJSON,
+  parseAndValidateBackupJSON,
+  transactionsToCSV,
+} from './export';
 import { EN_DICT, MN_DICT, localizeBankName, localizeCategoryName } from './i18n';
 import { fetchDailyUsdRates } from '../services/fxService';
 import {
   Account,
   BANK_OPTIONS,
   Budget,
+  BusinessExpense,
+  BusinessVenture,
   Category,
   CURRENCIES,
   DEFAULT_USD_EXCHANGE_RATES,
@@ -320,26 +336,28 @@ test('computeMonthlySeries and computeBudgetStatus aggregate accurately across m
   assert.equal(statusWarn.targetLimit, 500);
   assert.equal(statusWarn.remaining, 50);
   assert.equal(statusWarn.percentUsed, 90);
-  assert.equal(statusWarn.severity, 'warning');
-  assert.equal(statusWarn.daysRemaining, 10);
-  assert.equal(statusWarn.dailySafeToSpend, 5);
+    assert.equal(statusWarn.severity, 'warning');
+    assert.equal(statusWarn.daysRemaining, 9);
+    assert.equal(statusWarn.spendableDaysRemaining, 10);
+    assert.equal(statusWarn.dailySafeToSpend, 5);
 
-  // Weekly prorated budget: 520 monthly limit -> 520 / (52/12) = 120 weekly target
+  // Weekly prorated budget: 520 monthly limit in 30-day Nov -> 520 / (30/7) = 121.33 weekly target
   const proratedBudget: Budget = { id: 'cat_food', uid: 'u1', categoryId: 'cat_food', limit: 520 };
   const weeklyBudgetStatus = computeBudgetStatus(
     proratedBudget,
     sampleCategories,
     sampleTxs,
     '2026-11',
-    new Date(2026, 10, 4), // Wednesday Nov 4 inside week 2026-11-02..2026-11-08 (5 days remaining incl Wed)
+    new Date(2026, 10, 4), // Wednesday Nov 4 inside week 2026-11-02..2026-11-08 (4 days after Wed, 5 spendable days incl Wed)
     'weekly',
     '2026-11-02'
   );
-  assert.equal(weeklyBudgetStatus.targetLimit, 120);
+  assert.equal(weeklyBudgetStatus.targetLimit, 121.33);
   assert.equal(weeklyBudgetStatus.spent, 450);
-  assert.equal(weeklyBudgetStatus.remaining, -330);
+  assert.equal(Math.round(weeklyBudgetStatus.remaining * 100) / 100, -328.67);
   assert.equal(weeklyBudgetStatus.severity, 'exceeded');
-  assert.equal(weeklyBudgetStatus.daysRemaining, 5);
+  assert.equal(weeklyBudgetStatus.daysRemaining, 4);
+  assert.equal(weeklyBudgetStatus.spendableDaysRemaining, 5);
 });
 
 test('subscription renewal math clamps month-end days, rolls years, and triggers alerts', () => {
@@ -1078,3 +1096,190 @@ test('fetchDailyUsdRates parses primary ExchangeRate-API and falls back cleanly 
     new Response(JSON.stringify({ result: 'error' }), { status: 200 })) as typeof fetch;
   await assert.rejects(() => fetchDailyUsdRates(badFetch));
 });
+
+test('filterTransactions handles dateMatchMode on vs from independently from period bounds', () => {
+  const baseFilters = {
+    search: '',
+    type: 'all' as const,
+    categoryId: '',
+    accountId: '',
+    startDate: '2026-11-05',
+    endDate: '',
+  };
+
+  // Exact match mode ('on') returns only 2026-11-05
+  const exactOnly = filterTransactions(
+    sampleTxs,
+    { ...baseFilters, dateMatchMode: 'on' },
+    sampleCategories,
+    sampleAccounts
+  );
+  assert.deepEqual(
+    exactOnly.map((t) => t.id),
+    ['tx_2']
+  );
+
+  // 'from' mode returns transactions on or after 2026-11-05
+  const fromDate = filterTransactions(
+    sampleTxs,
+    { ...baseFilters, dateMatchMode: 'from' },
+    sampleCategories,
+    sampleAccounts
+  );
+  assert.deepEqual(
+    fromDate.map((t) => t.id),
+    ['tx_3_out', 'tx_3', 'tx_2']
+  );
+
+  // Combining period bounds with dateMatchMode 'on'
+  const insidePeriod = filterTransactions(
+    sampleTxs,
+    {
+      ...baseFilters,
+      dateMatchMode: 'on',
+      periodStartISO: '2026-11-01',
+      periodEndISO: '2026-11-30',
+    },
+    sampleCategories,
+    sampleAccounts
+  );
+  assert.deepEqual(
+    insidePeriod.map((t) => t.id),
+    ['tx_2']
+  );
+
+  // Date outside period returns empty
+  const outsidePeriod = filterTransactions(
+    sampleTxs,
+    {
+      ...baseFilters,
+      dateMatchMode: 'on',
+      periodStartISO: '2026-10-01',
+      periodEndISO: '2026-10-31',
+    },
+    sampleCategories,
+    sampleAccounts
+  );
+  assert.equal(outsidePeriod.length, 0);
+});
+
+test('csvImport parses MN/EN bank statements, auto-maps columns, categorizes, and detects duplicates', () => {
+  const csvSample = [
+    'Огноо;Гүйлгээний утга;Зарлага;Орлого;Тайлбар',
+    '14.11.2026;"Nomin Supermarket";-45,000.00;;Хүнс',
+    '2026-11-15;"Payroll Company";;"1,200.00";Цалин',
+    '2026-11-05;"Whole Foods";"(450.00)";;',
+    'bad-date;"Broken Row";100;;',
+  ].join('\n');
+
+  const parsed = parseCSVText(csvSample);
+  assert.equal(parsed.delimiter, ';');
+  assert.equal(parsed.headers.length, 5);
+  assert.equal(parsed.rows.length, 4);
+
+  const mapping = detectColumnMapping(parsed.headers);
+  assert.equal(mapping.dateCol, 0);
+  assert.equal(mapping.merchantCol, 1);
+  assert.equal(mapping.debitCol, 2);
+  assert.equal(mapping.creditCol, 3);
+  assert.equal(mapping.notesCol, 4);
+
+  assert.equal(normalizeCsvDate('14.11.2026'), '2026-11-14');
+  assert.equal(normalizeCsvDate('2026/02/28'), '2026-02-28');
+  assert.equal(normalizeCsvDate('2026-02-30'), null);
+  assert.equal(parseCsvAmount('₮-125,400.50'), -125400.5);
+  assert.equal(parseCsvAmount('(42.00)'), -42);
+
+  assert.equal(
+    suggestCategoryId('Nomin Supermarket', '', 'expense', sampleCategories),
+    'cat_food'
+  );
+  assert.equal(
+    suggestCategoryId('Payroll Company', 'Цалин', 'income', sampleCategories),
+    'cat_salary'
+  );
+
+  const preview = buildImportPreviewRows({
+    rows: parsed.rows,
+    mapping,
+    accountId: 'acc_1',
+    accountCurrency: 'USD',
+    categories: sampleCategories,
+    existingTransactions: sampleTxs,
+  });
+
+  assert.equal(preview.length, 4);
+  assert.equal(preview[0].valid, true);
+  assert.equal(preview[0].date, '2026-11-14');
+  assert.equal(preview[0].type, 'expense');
+  assert.equal(preview[0].amount, 45000);
+  assert.equal(preview[0].categoryId, 'cat_food');
+  assert.equal(preview[0].isDuplicate, false);
+
+  assert.equal(preview[1].valid, true);
+  assert.equal(preview[1].type, 'income');
+  assert.equal(preview[1].amount, 1200);
+  assert.equal(preview[1].categoryId, 'cat_salary');
+
+  // Matches sampleTxs[1] (2026-11-05, expense, 450, acc_1, Whole Foods)
+  assert.equal(preview[2].valid, true);
+  assert.equal(preview[2].isDuplicate, true);
+
+  assert.equal(preview[3].valid, false);
+
+  const nonDuplicateReady = preview.filter((r) => r.valid && !r.isDuplicate);
+  const inputs = previewRowsToTransactionInputs(nonDuplicateReady, 'acc_1', 'USD');
+  assert.equal(inputs.length, 2);
+  assert.equal(inputs[0].currency, 'USD');
+  assert.equal(inputs[1].type, 'income');
+});
+
+test('businessEntriesToCSV exports business ledger entries with formula sanitization', () => {
+  const ventures: BusinessVenture[] = [
+    {
+      id: 'v1',
+      uid: 'u1',
+      name: 'Cafe Cloud',
+      description: 'Roastery & cafe',
+      status: 'active',
+      currency: 'USD',
+      targetRevenue: 10000,
+    },
+  ];
+  const entries: BusinessExpense[] = [
+    {
+      id: 'be1',
+      uid: 'u1',
+      ventureId: 'v1',
+      name: '=SUM(A1:A2)',
+      amount: 250,
+      currency: 'USD',
+      type: 'expense',
+      category: 'supplies',
+      accountId: 'acc_1',
+      date: '2026-11-10',
+      taxDeductible: true,
+      notes: 'Coffee beans',
+    },
+    {
+      id: 'be2',
+      uid: 'u1',
+      ventureId: '',
+      name: 'Client Retainer',
+      amount: 1500,
+      currency: 'USD',
+      type: 'income',
+      category: 'services',
+      accountId: 'acc_1',
+      date: '2026-11-12',
+      taxDeductible: false,
+      notes: '',
+    },
+  ];
+
+  const csv = businessEntriesToCSV(entries, ventures, sampleAccounts, 'USD');
+  assert.ok(csv.includes('Date,Type,Description,Venture,Category,Account,Amount,Currency,Notes'));
+  assert.ok(csv.includes("2026-11-10,expense,'=SUM(A1:A2),Cafe Cloud,supplies,Main Checking,'-250.00,USD,Coffee beans"));
+  assert.ok(csv.includes('2026-11-12,income,Client Retainer,General Business,services,Main Checking,1500.00,USD,'));
+});
+

@@ -114,6 +114,11 @@ export interface Translations {
     feat2Desc: string;
     feat3Title: string;
     feat3Desc: string;
+    pathFeatures: Array<{
+      num: string;
+      title: string;
+      detail: string;
+    }>;
   };
   dashboard: {
     title: string;
@@ -227,6 +232,30 @@ export interface Translations {
     editBtn: string;
     deleteBtn: string;
     externalRecipient: string;
+    dateModeOn: string;
+    dateModeFrom: string;
+    exportFilteredCsvBtn: string;
+    importCsvBtn: string;
+    csvModalTitle: string;
+    csvModalSubtitle: string;
+    csvUploadFileBtn: string;
+    csvPasteLabel: string;
+    csvPastePlaceholder: string;
+    csvTargetAccountLabel: string;
+    csvMapDate: string;
+    csvMapMerchant: string;
+    csvMapAmount: string;
+    csvMapDebit: string;
+    csvMapCredit: string;
+    csvMapType: string;
+    csvMapNotes: string;
+    csvNoneColumn: string;
+    csvSkipDuplicates: string;
+    csvDuplicateBadge: string;
+    csvInvalidBadge: string;
+    csvPreviewSummary: (ready: number, dupes: number, invalid: number) => string;
+    csvImportConfirmBtn: (count: number) => string;
+    csvImportingBtn: string;
   };
   txModal: {
     newTitle: string;
@@ -474,6 +503,15 @@ export interface Translations {
     chartColorLabel: string;
     createCategoryBtn: string;
     creating: string;
+    editCategoryBtn: string;
+    deleteCategoryBtn: string;
+    editCategoryTitle: string;
+    saveCategoryBtn: string;
+    deleteCategoryTitle: string;
+    deleteCategoryDesc: (name: string, txCount: number, subCount: number, budgetCount: number) => string;
+    reassignCategoryLabel: string;
+    confirmDeleteCategoryBtn: string;
+    deleting: string;
   };
   confirm: {
     cancel: string;
@@ -590,9 +628,24 @@ export interface Translations {
     backupRestoredDesc: (count: number) => string;
     renewalAlertTitle: (count: number) => string;
     renewalAlertDesc: (summary: string) => string;
+    renewalAlertAction: string;
+    csvImported: string;
+    csvImportedDesc: (count: number) => string;
+    catUpdated: string;
+    catDeleted: string;
+    ventureReassigned: string;
+    ventureEntriesDeleted: string;
     signedOut: string;
     signedOutDesc: string;
     genericError: string;
+  };
+  pwa: {
+    installAppBtn: string;
+    installIOSBtn: string;
+    iosGuideTitle: string;
+    iosGuideSteps: string;
+    closeBtn: string;
+    offlineBanner: string;
   };
 }
 
@@ -687,7 +740,7 @@ export const EN_DICT: Translations = {
     connecting: 'Connecting...',
     heroTitle: 'Institutional clarity for personal wealth and daily cash flow.',
     heroSubtitle:
-      'Track every account across USD, MNT, EUR, and CNY, synchronize ledger edits atomically, receive automatic subscription renewal alerts, and export your data anytime.',
+      'Wealth lives in the quiet margins. Command every single one.',
     continueGoogle: 'Continue with Google',
     signingInGoogle: 'Signing in with Google...',
     autoProvisionNote: 'Private workspace provisioned automatically on first sign-in.',
@@ -702,6 +755,38 @@ export const EN_DICT: Translations = {
     feat3Title: 'Automatic Monthly Subscription Alerts',
     feat3Desc:
       'Set each subscription billing day of the month and get automatic warnings before your recurring payments renew.',
+    pathFeatures: [
+      {
+        num: '01.',
+        title: 'Atomic Ledger',
+        detail:
+          'Every expense, income, and transfer updates all account balances in one zero-drift Firestore transaction.',
+      },
+      {
+        num: '02.',
+        title: '4-Currency & FX',
+        detail:
+          'Track USD, MNT, EUR, and CNY side-by-side with daily exchange rates and cross-currency transfers.',
+      },
+      {
+        num: '03.',
+        title: 'Spending Insights',
+        detail:
+          'Compare fixed obligations against discretionary spend, top merchants, and weekly rhythm trends.',
+      },
+      {
+        num: '04.',
+        title: 'Payday & Alerts',
+        detail:
+          'Align monthly pacing to your custom payday and catch upcoming subscription renewals automatically.',
+      },
+      {
+        num: '05.',
+        title: 'Goals, Loans & Ventures',
+        detail:
+          'Simulate faster debt payoff, fund savings targets, and track venture profit and loss in one vault.',
+      },
+    ],
   },
   dashboard: {
     title: 'Financial Overview',
@@ -803,7 +888,7 @@ export const EN_DICT: Translations = {
     transfersOption: 'Transfers',
     account: 'Account',
     allAccounts: 'All Accounts',
-    fromDate: 'From Date',
+    fromDate: 'Date',
     resetFilters: 'Reset filters',
     emptyTitle: 'Your ledger is empty',
     noMatchTitle: 'No transactions match these filters',
@@ -819,6 +904,31 @@ export const EN_DICT: Translations = {
     editBtn: 'Edit',
     deleteBtn: 'Delete',
     externalRecipient: 'External Recipient',
+    dateModeOn: 'On',
+    dateModeFrom: 'From',
+    exportFilteredCsvBtn: 'Export CSV',
+    importCsvBtn: 'Import CSV',
+    csvModalTitle: 'Import Bank Statement (CSV)',
+    csvModalSubtitle: 'Upload a CSV/TSV export or paste rows from Khan Bank, TDB, Golomt, XacBank, M Bank, or any bank',
+    csvUploadFileBtn: 'Choose CSV File',
+    csvPasteLabel: 'Or paste CSV / spreadsheet rows',
+    csvPastePlaceholder: 'Date,Merchant,Amount,Notes\n2026-11-14,Whole Foods,-45.50,Groceries',
+    csvTargetAccountLabel: 'Target Account',
+    csvMapDate: 'Date Column',
+    csvMapMerchant: 'Merchant / Description',
+    csvMapAmount: 'Signed Amount',
+    csvMapDebit: 'Debit / Outflow',
+    csvMapCredit: 'Credit / Inflow',
+    csvMapType: 'Type Column',
+    csvMapNotes: 'Notes Column',
+    csvNoneColumn: 'Not used',
+    csvSkipDuplicates: 'Skip possible duplicates',
+    csvDuplicateBadge: 'Duplicate',
+    csvInvalidBadge: 'Invalid',
+    csvPreviewSummary: (ready, dupes, invalid) =>
+      `${ready} ready to import · ${dupes} possible duplicates · ${invalid} invalid`,
+    csvImportConfirmBtn: (count) => `Import ${count} Transactions`,
+    csvImportingBtn: 'Importing...',
   },
   txModal: {
     newTitle: 'New Transaction',
@@ -1070,6 +1180,16 @@ export const EN_DICT: Translations = {
     chartColorLabel: 'Chart Color',
     createCategoryBtn: 'Create Category',
     creating: 'Creating...',
+    editCategoryBtn: 'Edit category',
+    deleteCategoryBtn: 'Delete category',
+    editCategoryTitle: 'Edit Category',
+    saveCategoryBtn: 'Save Category',
+    deleteCategoryTitle: 'Delete Category & Reassign',
+    deleteCategoryDesc: (name, txCount, subCount, budgetCount) =>
+      `"${name}" is referenced by ${txCount} transactions, ${subCount} recurring bills, and ${budgetCount} budgets. Choose a category to reassign existing entries before deleting.`,
+    reassignCategoryLabel: 'Reassign Existing Entries To',
+    confirmDeleteCategoryBtn: 'Reassign & Delete',
+    deleting: 'Deleting...',
   },
   confirm: {
     cancel: 'Cancel',
@@ -1195,9 +1315,24 @@ export const EN_DICT: Translations = {
     renewalAlertTitle: (count) =>
       `${count} ${count === 1 ? 'subscription renewing soon' : 'subscriptions renewing soon'}`,
     renewalAlertDesc: (summary) => summary,
+    renewalAlertAction: 'Review Renewals',
+    csvImported: 'Bank statement imported',
+    csvImportedDesc: (count) => `${count} transactions added & account balance updated.`,
+    catUpdated: 'Category updated',
+    catDeleted: 'Category deleted & reassigned',
+    ventureReassigned: 'Venture deleted & entries moved to General Business',
+    ventureEntriesDeleted: 'Venture & linked entries deleted',
     signedOut: 'Signed out',
     signedOutDesc: 'Your session has been closed.',
     genericError: 'Action failed. Please try again.',
+  },
+  pwa: {
+    installAppBtn: 'Install App',
+    installIOSBtn: 'Install on iOS',
+    iosGuideTitle: 'Install on iPhone / iPad',
+    iosGuideSteps: '1. Tap the Share button in Safari.\n2. Scroll down and tap Add to Home Screen.',
+    closeBtn: 'Close',
+    offlineBanner: 'Offline Mode — Cached data active. Changes sync automatically when online.',
   },
 };
 
@@ -1292,7 +1427,7 @@ export const MN_DICT: Translations = {
     connecting: 'Холбогдож байна...',
     heroTitle: 'Хувийн санхүү ба өдөр тутмын мөнгөн урсгалын цэгцтэй удирдлага.',
     heroSubtitle:
-      'USD, MNT, EUR, CNY валютаар данснуудаа хянаж, гүйлгээ бүрээр үлдэгдлээ автоматаар шинэчилж, сарын захиалгын сунгалтын сануулгыг цаг алдалгүй хүлээн аваарай.',
+      'Хөрөнгө нарийн нандин зөрүү бүрд бүрэлддэг. Бүгдийг нь гартаа ав.',
     continueGoogle: 'Google-ээр үргэлжлүүлэх',
     signingInGoogle: 'Google-ээр нэвтэрч байна...',
     autoProvisionNote: 'Анх нэвтрэхэд таны хувийн ажлын талбар автоматаар үүснэ.',
@@ -1307,6 +1442,38 @@ export const MN_DICT: Translations = {
     feat3Title: 'Сарын захиалгын автомат сануулга',
     feat3Desc:
       'Захиалга бүрийн сар бүрийн төлбөр гарах өдрийг тохируулж, сунгагдахаас өмнө автомат мэдэгдэл авна.',
+    pathFeatures: [
+      {
+        num: '01.',
+        title: 'Атомик бүртгэл',
+        detail:
+          'Зарлага, орлого, шилжүүлэг бүр бүх дансны үлдэгдлийг нэг зөрүүгүй гүйлгээгээр шинэчилнэ.',
+      },
+      {
+        num: '02.',
+        title: '4 валют ба ханш',
+        detail:
+          'USD, MNT, EUR, CNY данснуудаа өдөр тутмын ханш болон валют хоорондын шилжүүлэгтэй хянана.',
+      },
+      {
+        num: '03.',
+        title: 'Зарлагын шинжилгээ',
+        detail:
+          'Тогтмол ба хувьсах зардал, гол худалдаачид болон долоо хоногийн зарцуулалтын хэмнэлийг харна.',
+      },
+      {
+        num: '04.',
+        title: 'Цалин ба сануулга',
+        detail:
+          'Цалин буух өдрөөр мөчлөгөө тохируулж, сунгагдах төлбөрийн сануулгыг автоматаар авна.',
+      },
+      {
+        num: '05.',
+        title: 'Зорилго, зээл ба бизнес',
+        detail:
+          'Зээл төлөлтийн симулятор, хуримтлалын зорилго болон бизнесийн ашиг алдагдлыг нэг дор удирдана.',
+      },
+    ],
   },
   dashboard: {
     title: 'Санхүүгийн тойм',
@@ -1406,7 +1573,7 @@ export const MN_DICT: Translations = {
     transfersOption: 'Шилжүүлэг',
     account: 'Данс',
     allAccounts: 'Бүх данс',
-    fromDate: 'Эхлэх огноо',
+    fromDate: 'Огноо',
     resetFilters: 'Шүүлтүүр цэвэрлэх',
     emptyTitle: 'Гүйлгээний дэвтэр хоосон байна',
     noMatchTitle: 'Шүүлтүүрт тохирох гүйлгээ олдсонгүй',
@@ -1422,6 +1589,31 @@ export const MN_DICT: Translations = {
     editBtn: 'Засах',
     deleteBtn: 'Устгах',
     externalRecipient: 'Гадны хүлээн авагч',
+    dateModeOn: 'Яг өдөр',
+    dateModeFrom: 'Эхлэх',
+    exportFilteredCsvBtn: 'CSV татах',
+    importCsvBtn: 'CSV оруулах',
+    csvModalTitle: 'Банкны хуулга оруулах (CSV)',
+    csvModalSubtitle: 'ХААН, ХХБ, Голомт, Хас, М Банк болон бусад банкны CSV/TSV файл оруулах эсвэл мөр хуулж тавина уу',
+    csvUploadFileBtn: 'CSV файл сонгох',
+    csvPasteLabel: 'Эсвэл CSV мөрүүдийг шууд хуулж тавих',
+    csvPastePlaceholder: 'Date,Merchant,Amount,Notes\n2026-11-14,Номин,-45000,Хүнс',
+    csvTargetAccountLabel: 'Оруулах данс',
+    csvMapDate: 'Огнооны багана',
+    csvMapMerchant: 'Утга / Байгууллага',
+    csvMapAmount: 'Дүнгийн багана',
+    csvMapDebit: 'Зарлага (Debit)',
+    csvMapCredit: 'Орлого (Credit)',
+    csvMapType: 'Төрлийн багана',
+    csvMapNotes: 'Тэмдэглэлийн багана',
+    csvNoneColumn: 'Ашиглахгүй',
+    csvSkipDuplicates: 'Давхардсан байж болзошгүй гүйлгээг алгасах',
+    csvDuplicateBadge: 'Давхардсан',
+    csvInvalidBadge: 'Буруу',
+    csvPreviewSummary: (ready, dupes, invalid) =>
+      `${ready} бэлэн · ${dupes} давхардсан байж болзошгүй · ${invalid} алдаатай`,
+    csvImportConfirmBtn: (count) => `${count} гүйлгээ оруулах`,
+    csvImportingBtn: 'Оруулж байна...',
   },
   txModal: {
     newTitle: 'Шинэ гүйлгээ',
@@ -1673,6 +1865,16 @@ export const MN_DICT: Translations = {
     chartColorLabel: 'Графикийн өнгө',
     createCategoryBtn: 'Ангилал үүсгэх',
     creating: 'Үүсгэж байна...',
+    editCategoryBtn: 'Ангилал засах',
+    deleteCategoryBtn: 'Ангилал устгах',
+    editCategoryTitle: 'Ангилал засах',
+    saveCategoryBtn: 'Хадгалах',
+    deleteCategoryTitle: 'Ангилал устгаж шилжүүлэх',
+    deleteCategoryDesc: (name, txCount, subCount, budgetCount) =>
+      `"${name}" ангилалд ${txCount} гүйлгээ, ${subCount} тогтмол зардал, ${budgetCount} төсөв холбогдсон байна. Устгахаасаа өмнө шилжүүлэх ангиллыг сонгоно уу.`,
+    reassignCategoryLabel: 'Одоо байгаа бүртгэлүүдийг шилжүүлэх ангилал',
+    confirmDeleteCategoryBtn: 'Шилжүүлж устгах',
+    deleting: 'Устгаж байна...',
   },
   confirm: {
     cancel: 'Болих',
@@ -1798,9 +2000,24 @@ export const MN_DICT: Translations = {
     renewalAlertTitle: (count) =>
       `Удахгүй сунгагдах ${count} захиалга байна`,
     renewalAlertDesc: (summary) => summary,
+    renewalAlertAction: 'Захиалга харах',
+    csvImported: 'Банкны хуулга орлоо',
+    csvImportedDesc: (count) => `${count} гүйлгээ нэмэгдэж дансны үлдэгдэл шинэчлэгдлээ.`,
+    catUpdated: 'Ангилал шинэчлэгдлээ',
+    catDeleted: 'Ангилал устгагдаж бүртгэлүүд шилжлээ',
+    ventureReassigned: 'Төсөл устгагдаж бүртгэлүүд Ерөнхий бизнес рүү шилжлээ',
+    ventureEntriesDeleted: 'Төсөл болон холбогдох бүртгэлүүд устгагдлаа',
     signedOut: 'Системээс гарлаа',
     signedOutDesc: 'Таны холболт амжилттай хаагдлаа.',
     genericError: 'Үйлдэл амжилтгүй боллоо. Дахин оролдоно уу.',
+  },
+  pwa: {
+    installAppBtn: 'Апп суулгах',
+    installIOSBtn: 'iOS дээр суулгах',
+    iosGuideTitle: 'iPhone / iPad дээр суулгах',
+    iosGuideSteps: '1. Safari дотор Share товчийг дарна уу.\n2. Доош гүйлгэж Add to Home Screen дарна уу.',
+    closeBtn: 'Хаах',
+    offlineBanner: 'Офлайн горим — Хадгалагдсан өгөгдөл ажиллаж байна. Сүлжээ ормогц синк хийгдэнэ.',
   },
 };
 

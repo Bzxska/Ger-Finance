@@ -6,8 +6,11 @@ import {
   CurrencyCode,
   ExchangeRatesMap,
   LanguageCode,
+  Loan,
   PeriodMode,
+  Subscription,
   Transaction,
+  TransactionFilters,
 } from '../types/finance';
 import {
   buildAccountCurrencyMap,
@@ -45,6 +48,12 @@ interface BudgetsViewProps {
   onChangePeriodMode: (mode: PeriodMode) => void;
   onChangeMonth: (monthKey: string) => void;
   onChangeWeekStartISO: (weekStartISO: string) => void;
+  subscriptions?: Subscription[];
+  loans?: Loan[];
+  onDrillDownTransactions?: (
+    partial: Partial<TransactionFilters>,
+    periodScope?: 'all' | PeriodMode
+  ) => void;
   onSaveBudget?: any;
   onRequestDeleteBudget?: any;
 }
@@ -53,6 +62,8 @@ export function BudgetsView({
   accounts,
   categories,
   transactions,
+  subscriptions = [],
+  loans = [],
   currency,
   exchangeRates,
   paydayDay,
@@ -63,6 +74,7 @@ export function BudgetsView({
   onChangePeriodMode,
   onChangeMonth,
   onChangeWeekStartISO,
+  onDrillDownTransactions,
 }: BudgetsViewProps) {
   const [insightTab, setInsightTab] = useState<'categories' | 'merchants' | 'weekdays'>('categories');
 
@@ -124,8 +136,8 @@ export function BudgetsView({
 
   const costStructure = computeFixedVsDiscretionaryBreakdown(
     transactions,
-    [],
-    [],
+    subscriptions,
+    loans,
     selectedMonth,
     periodMode,
     selectedWeekStartISO,
@@ -315,9 +327,20 @@ export function BudgetsView({
                 {isMn ? 'Энэ хугацаанд зардлын ангилал олдсонгүй.' : 'No expense categories found for this period.'}
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2">
                 {categoryBreakdown.map((item) => (
-                  <div key={item.categoryId} className="space-y-1.5">
+                  <button
+                    key={item.categoryId}
+                    type="button"
+                    onClick={() =>
+                      onDrillDownTransactions?.({ categoryId: item.categoryId }, periodMode)
+                    }
+                    className={`w-full text-left space-y-1.5 rounded-lg p-2 -mx-2 transition-colors ${
+                      onDrillDownTransactions
+                        ? 'hover:bg-[var(--ger-hover)]/70 cursor-pointer'
+                        : ''
+                    }`}
+                  >
                     <div className="flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2.5">
                         <span
@@ -332,6 +355,9 @@ export function BudgetsView({
                         <span className="font-semibold text-[var(--ger-ink)]">
                           {formatCurrency(item.amount, currency)}
                         </span>
+                        {onDrillDownTransactions ? (
+                          <ChevronRight className="h-3.5 w-3.5 text-[var(--ger-muted)]" aria-hidden="true" />
+                        ) : null}
                       </div>
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--ger-track)]">
@@ -340,7 +366,7 @@ export function BudgetsView({
                         style={{ width: `${Math.min(100, item.sharePct)}%`, backgroundColor: item.color }}
                       />
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
@@ -359,7 +385,16 @@ export function BudgetsView({
             ) : (
               <div className="divide-y divide-[var(--ger-border)]">
                 {merchants.map((m, idx) => (
-                  <div key={idx} className="flex items-center justify-between py-3 text-xs">
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => onDrillDownTransactions?.({ search: m.name }, periodMode)}
+                    className={`w-full flex items-center justify-between py-3 px-2 -mx-2 rounded-lg text-left text-xs transition-colors ${
+                      onDrillDownTransactions
+                        ? 'hover:bg-[var(--ger-hover)]/70 cursor-pointer'
+                        : ''
+                    }`}
+                  >
                     <div className="flex items-center gap-3">
                       <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--ger-recessed)] font-semibold text-[var(--ger-muted)] font-num">
                         {idx + 1}
@@ -371,10 +406,13 @@ export function BudgetsView({
                         </div>
                       </div>
                     </div>
-                    <div className="font-semibold text-[var(--ger-ink)] font-num tabular-nums text-sm">
-                      {formatCurrency(m.amount, currency)}
+                    <div className="flex items-center gap-2 font-semibold text-[var(--ger-ink)] font-num tabular-nums text-sm">
+                      <span>{formatCurrency(m.amount, currency)}</span>
+                      {onDrillDownTransactions ? (
+                        <ChevronRight className="h-3.5 w-3.5 text-[var(--ger-muted)]" aria-hidden="true" />
+                      ) : null}
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}

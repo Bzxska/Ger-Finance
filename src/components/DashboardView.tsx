@@ -22,6 +22,7 @@ import {
   PeriodMode,
   Subscription,
   Transaction,
+  TransactionFilters,
 } from '../types/finance';
 import {
   buildAccountCurrencyMap,
@@ -76,6 +77,10 @@ interface DashboardViewProps {
   onManageSubscriptions: () => void;
   onManageGoalsLoans: () => void;
   onRecordSubscriptionPayment: (sub: Subscription) => void;
+  onDrillDownTransactions?: (
+    partial: Partial<TransactionFilters>,
+    periodScope?: 'all' | PeriodMode
+  ) => void;
 }
 
 function DeltaReadout({
@@ -162,6 +167,7 @@ export function DashboardView({
   onManageSubscriptions,
   onManageGoalsLoans,
   onRecordSubscriptionPayment,
+  onDrillDownTransactions,
 }: DashboardViewProps) {
   const [dashboardPeriod, setDashboardPeriod] = useState<DashboardPeriodMode>(periodMode);
 
@@ -611,6 +617,17 @@ export function DashboardView({
             periodLabel={periodLabel}
             language={language}
             convertAmount={(amt, from, to) => convertCurrency(amt, from, to, exchangeRates)}
+            onSelectCategory={
+              onDrillDownTransactions
+                ? (categoryId) =>
+                    onDrillDownTransactions(
+                      { categoryId },
+                      dashboardPeriod === 'weekly' || dashboardPeriod === 'monthly'
+                        ? dashboardPeriod
+                        : 'all'
+                    )
+                : undefined
+            }
           />
         </div>
       </section>

@@ -394,6 +394,7 @@ function MiniInteractiveDonut({
   centerBadge,
   emptyLabel,
   currency,
+  onSelectSlice,
 }: {
   title: string;
   subtitle: string;
@@ -403,6 +404,7 @@ function MiniInteractiveDonut({
   centerBadge?: string;
   emptyLabel: string;
   currency: CurrencyCode;
+  onSelectSlice?: (sliceId: string) => void;
 }) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const nonZeroSlices = slices.filter((s) => s.amount > 0);
@@ -471,6 +473,7 @@ function MiniInteractiveDonut({
                   className="transition-all duration-150 cursor-pointer"
                   onMouseEnter={() => setHoveredId(seg.id)}
                   onMouseLeave={() => setHoveredId(null)}
+                  onClick={() => onSelectSlice?.(seg.id)}
                 />
               );
             })}
@@ -525,7 +528,10 @@ function MiniInteractiveDonut({
                 onMouseLeave={() => setHoveredId(null)}
                 onFocus={() => setHoveredId(seg.id)}
                 onBlur={() => setHoveredId(null)}
+                onClick={() => onSelectSlice?.(seg.id)}
                 className={`w-full flex items-center justify-between gap-1.5 rounded-md px-1.5 py-1 text-left text-[11px] transition-colors ${
+                  onSelectSlice ? 'cursor-pointer ' : ''
+                }${
                   isActive ? 'bg-[var(--ger-hover)]' : 'hover:bg-[var(--ger-hover)]/60'
                 }`}
               >
@@ -570,6 +576,7 @@ interface MultiDonutOverviewCardProps {
   periodLabel: string;
   language: LanguageCode;
   convertAmount: (amount: number, from: CurrencyCode, to: CurrencyCode) => number;
+  onSelectCategory?: (categoryId: string) => void;
 }
 
 export function MultiDonutOverviewCard({
@@ -579,6 +586,7 @@ export function MultiDonutOverviewCard({
   periodLabel,
   language,
   convertAmount,
+  onSelectCategory,
 }: MultiDonutOverviewCardProps) {
   const isMn = language === 'mn';
 
@@ -635,6 +643,7 @@ export function MultiDonutOverviewCard({
           }
           emptyLabel={isMn ? 'Зарлага бүртгэгдээгүй' : 'No expenses recorded'}
           currency={currency}
+          onSelectSlice={onSelectCategory}
         />
 
         <MiniInteractiveDonut

@@ -8,6 +8,7 @@ import { DashboardView } from './components/DashboardView';
 import { GoalsView } from './components/GoalsView';
 import { LoansView } from './components/LoansView';
 import { SubscriptionsView } from './components/SubscriptionsView';
+import { OfflineIndicator } from './components/PWAInstallPrompt';
 import { SidebarLayout } from './components/SidebarLayout';
 import { DashboardSkeleton } from './components/SkeletonLoader';
 import { ToastContainer } from './components/ToastContainer';
@@ -22,6 +23,7 @@ import {
   PeriodMode,
   Subscription,
   Transaction,
+  TransactionFilters,
   TransactionInput,
   ViewTab,
 } from './types/finance';
@@ -29,10 +31,16 @@ import { getCycleMonthKey, getTodayISO, getWeekStartISO } from './utils/finance'
 import { getTranslations } from './utils/i18n';
 
 export default function App() {
-  const ws = useFinanceWorkspace();
-
   const [activeTab, setActiveTab] = useState<ViewTab>('dashboard');
-  const [budgetsSubTab, setBudgetsSubTab] = useState<'budgets' | 'subscriptions'>('budgets');
+  const ws = useFinanceWorkspace({
+    onNavigateToSubscriptions: () => setActiveTab('subscriptions'),
+  });
+
+  const [txFilterRequest, setTxFilterRequest] = useState<{
+    key: number;
+    filters: Partial<TransactionFilters>;
+    periodScope?: 'all' | PeriodMode;
+  } | null>(null);
   const [periodMode, setPeriodMode] = useState<PeriodMode>('monthly');
   const [selectedMonth, setSelectedMonth] = useState<string>(() =>
     getCycleMonthKey(new Date(), ws.paydayDay)
@@ -104,6 +112,18 @@ export default function App() {
     setSelectedMonth(getCycleMonthKey(new Date(), nextDay));
   };
 
+  const handleDrillDownTransactions = (
+    partial: Partial<TransactionFilters>,
+    nextPeriodScope: 'all' | PeriodMode = 'all'
+  ) => {
+    setTxFilterRequest((prev) => ({
+      key: (prev?.key ?? 0) + 1,
+      filters: partial,
+      periodScope: nextPeriodScope,
+    }));
+    setActiveTab('transactions');
+  };
+
   if (!ws.authReady) {
     return (
       <div className="min-h-screen bg-[var(--ger-canvas)] p-6 lg:p-10">
@@ -118,10 +138,11 @@ export default function App() {
     return (
       <>
         <AuthScreen
+          currency={ws.currency}
+          onChangeCurrency={ws.handleChangeCurrency}
           language={ws.language}
           onChangeLanguage={ws.handleChangeLanguage}
           theme={ws.theme}
-          onChangeTheme={ws.handleChangeTheme}
           onSignIn={ws.handleSignIn}
           signingIn={ws.signingIn}
           errorMessage={ws.authError}
@@ -171,6 +192,7 @@ export default function App() {
             onManageSubscriptions={() => setActiveTab('subscriptions')}
             onManageGoalsLoans={() => setActiveTab('goals')}
             onRecordSubscriptionPayment={openRecordSubscriptionPayment}
+            onDrillDownTransactions={handleDrillDownTransactions}
           />
         ) : activeTab === 'transactions' ? (
           <TransactionsView
@@ -184,12 +206,15 @@ export default function App() {
             periodMode={periodMode}
             selectedMonth={selectedMonth}
             selectedWeekStartISO={selectedWeekStartISO}
+            externalFilterRequest={txFilterRequest}
             onChangePeriodMode={setPeriodMode}
             onChangeMonth={setSelectedMonth}
             onChangeWeekStartISO={setSelectedWeekStartISO}
             onAddTransaction={openNewTx}
             onEditTransaction={openEditTx}
             onRequestDeleteTransaction={setPendingDeleteTx}
+            onImportTransactionsBatch={ws.handleImportTransactionsBatch}
+            onNotify={ws.pushToast}
           />
         ) : activeTab === 'budgets' ? (
           <BudgetsView
@@ -197,6 +222,8 @@ export default function App() {
             accounts={ws.accounts}
             categories={ws.categories}
             transactions={ws.transactions}
+            subscriptions={ws.subscriptions}
+            loans={ws.loans}
             currency={ws.currency}
             exchangeRates={ws.exchangeRates}
             paydayDay={ws.paydayDay}
@@ -207,6 +234,7 @@ export default function App() {
             onChangePeriodMode={setPeriodMode}
             onChangeMonth={setSelectedMonth}
             onChangeWeekStartISO={setSelectedWeekStartISO}
+            onDrillDownTransactions={handleDrillDownTransactions}
           />
         ) : activeTab === 'subscriptions' ? (
           <SubscriptionsView
@@ -233,6 +261,7 @@ export default function App() {
           <GoalsView
             goals={ws.goals}
             accounts={ws.accounts}
+            categories={ws.categories}
             currency={ws.currency}
             exchangeRates={ws.exchangeRates}
             language={ws.language}
@@ -266,8 +295,10 @@ export default function App() {
             }}
             accounts={ws.accounts}
             ventures={ws.ventures}
+            invoices={ws.invoices}
             businessExpenses={ws.businessExpenses}
             onSaveAccount={ws.handleSaveAccount}
+            onDeleteVentureWithCleanup={ws.handleDeleteVentureWithCleanup}
             t={t}
             addToast={ws.pushToast}
           />
@@ -300,6 +331,8 @@ export default function App() {
             onSaveAccount={ws.handleSaveAccount}
             onToggleArchiveAccount={ws.handleToggleArchiveAccount}
             onCreateCategory={ws.handleCreateCategory}
+            onUpdateCategory={ws.handleUpdateCategory}
+            onDeleteCategory={ws.handleDeleteCategory}
             onRequestImportBackup={setPendingImportBackup}
             onNotify={ws.pushToast}
           />
@@ -477,6 +510,7 @@ export default function App() {
         }}
       />
 
+      <OfflineIndicator language={ws.language} />
       <ToastContainer toasts={ws.toasts} onDismiss={ws.dismissToast} />
     </>
   );

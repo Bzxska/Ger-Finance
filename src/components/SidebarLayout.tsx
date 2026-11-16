@@ -17,6 +17,7 @@ import {
 import { LanguageCode, ThemeMode, ViewTab } from '../types/finance';
 import { getTranslations } from '../utils/i18n';
 import { GerLogo } from './GerLogo';
+import { PWAInstallButton } from './PWAInstallPrompt';
 
 interface SidebarLayoutProps {
   activeTab: ViewTab;
@@ -108,7 +109,7 @@ export function SidebarLayout({
   return (
     <div className="min-h-screen bg-[var(--ger-canvas)] text-[var(--ger-ink-secondary)] flex flex-col lg:flex-row">
       {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between border-r border-[var(--ger-border)] bg-[var(--ger-surface)] px-4 py-6 sticky top-0 h-screen overflow-y-auto">
+      <aside className="no-print hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between border-r border-[var(--ger-border)] bg-[var(--ger-surface)] px-4 py-6 sticky top-0 h-screen overflow-y-auto">
         <div className="space-y-4">
           <div className="px-2 mb-2">
             <GerLogo size="sm" showWordmark />
@@ -157,6 +158,7 @@ export function SidebarLayout({
 
         {/* Appearance & User Profile */}
         <div className="space-y-3 border-t border-[var(--ger-border)] pt-4">
+          <PWAInstallButton language={language} />
           <div className="px-2">
             <span className="block text-[11px] font-medium text-[var(--ger-muted)] mb-1.5">
               {t.nav.theme}
@@ -244,9 +246,10 @@ export function SidebarLayout({
       </aside>
 
       {/* Mobile Top Bar */}
-      <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[var(--ger-border)] bg-[var(--ger-surface)] px-4 py-2.5">
+      <header className="no-print lg:hidden sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[var(--ger-border)] bg-[var(--ger-surface)] px-4 py-2.5">
         <GerLogo size="sm" showWordmark wordmarkClassName="text-base" />
         <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton language={language} compact />
           <button
             type="button"
             onClick={() =>
@@ -303,7 +306,7 @@ export function SidebarLayout({
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 flex overflow-x-auto border-t border-[var(--ger-border)] bg-[var(--ger-surface)] h-16 no-scrollbar"
+        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 flex overflow-x-auto border-t border-[var(--ger-border)] bg-[var(--ger-surface)] h-16 no-scrollbar"
       >
         {navItems.map((item) => {
           const Icon = item.icon;

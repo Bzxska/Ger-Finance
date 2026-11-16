@@ -3,10 +3,12 @@ import { CheckCircle2, Pencil, Plus, Target, Trash2, X } from 'lucide-react';
 import {
   Account,
   CURRENCIES,
+  Category,
   CurrencyCode,
   ExchangeRatesMap,
   Goal,
   GoalCategory,
+  GoalContributionOptions,
   GoalInput,
   LanguageCode,
 } from '../types/finance';
@@ -17,12 +19,14 @@ import {
   formatDisplayDate,
   formatNumberInput,
   getCurrencyMeta,
+  getTodayISO,
   normalizeISODateToMonthDays,
   parseFormattedNumber,
 } from '../utils/finance';
 import {
   formatTargetDaysLeftText,
   getTranslations,
+  localizeCategoryName,
   localizeCurrencyName,
   localizeGoalCategory,
 } from '../utils/i18n';
@@ -31,11 +35,17 @@ import { ValidationErrors, validateGoalInput } from '../utils/validation';
 interface GoalsViewProps {
   goals: Goal[];
   accounts: Account[];
+  categories?: Category[];
   currency: CurrencyCode;
   exchangeRates: ExchangeRatesMap;
   language: LanguageCode;
   onSaveGoal: (data: GoalInput, existing?: Goal | null) => Promise<void>;
-  onContributeToGoal: (goal: Goal, addAmount: number, deductAccountId?: string) => Promise<void>;
+  onContributeToGoal: (
+    goal: Goal,
+    addAmount: number,
+    deductAccountId?: string,
+    options?: GoalContributionOptions
+  ) => Promise<void>;
   onRequestDeleteGoal: (goal: Goal) => void;
 }
 
@@ -44,6 +54,7 @@ const GOAL_CATEGORIES: GoalCategory[] = ['emergency', 'housing', 'travel', 'educ
 export function GoalsView({
   goals,
   accounts,
+  categories = [],
   currency,
   exchangeRates,
   language,
@@ -68,12 +79,15 @@ export function GoalsView({
   const [contribGoal, setContribGoal] = useState<Goal | null>(null);
   const [contribAmountRaw, setContribAmountRaw] = useState('');
   const [contribAccountId, setContribAccountId] = useState('');
+  const [contribDateISO, setContribDateISO] = useState(() => getTodayISO());
+  const [contribCategoryId, setContribCategoryId] = useState('cat_housing');
   const [contribError, setContribError] = useState('');
   const [savingContrib, setSavingContrib] = useState(false);
 
   const tAll = getTranslations(language);
   const tg = tAll.goals;
   const activeAccounts = accounts.filter((a) => !a.archived);
+  const expenseCategories = categories.filter((c) => c.type === 'expense');
   const accountMap = new Map(accounts.map((a) => [a.id, a]));
 
   useEffect(() => {
@@ -175,6 +189,12 @@ export function GoalsView({
         ? goal.linkedAccountId
         : ''
     );
+    setContribDateISO(getTodayISO());
+    const defaultCat =
+      expenseCategories.find((c) => c.id === 'cat_housing')?.id ??
+      expenseCategories[0]?.id ??
+      'cat_housing';
+    setContribCategoryId(defaultCat);
     setContribError('');
   };
 
@@ -192,7 +212,18 @@ export function GoalsView({
     }
     setSavingContrib(true);
     try {
-      await onContributeToGoal(contribGoal, amt, contribAccountId || undefined);
+      await onContributeToGoal(
+        contribGoal,
+        amt,
+        contribAccountId || undefined,
+        contribAccountId
+          ? {
+              dateISO: contribDateISO ? normalizeISODateToMonthDays(contribDateISO) : getTodayISO(),
+              categoryId: contribCategoryId || 'cat_housing',
+              notes: contribGoal.name,
+            }
+          : undefined
+      );
       setContribGoal(null);
     } finally {
       setSavingContrib(false);
@@ -779,6 +810,59 @@ export function GoalsView({
                   </p>
                 ) : null}
               </div>
+
+              {contribAccountId ? (
+                <div className="space-y-3 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)]/50 p-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="contrib-date"
+                        className="block text-[11px] font-medium text-[var(--ger-muted)] mb-1"
+                      >
+                        {tAll.txModal.dateLabel}
+                      </label>
+                      <input
+                        id="contrib-date"
+                        type="date"
+                        value={contribDateISO}
+                        onChange={(e) =>
+                          setContribDateISO(
+                            e.target.value ? normalizeISODateToMonthDays(e.target.value) : getTodayISO()
+                          )
+                        }
+                        className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)] px-2.5 py-2 text-xs text-[var(--ger-ink)] font-num tabular-nums focus:border-[var(--ger-accent)] focus:outline-none"
+                      />
+                    </div>
+                    {expenseCategories.length > 0 ? (
+                      <div>
+                        <label
+                          htmlFor="contrib-category"
+                          className="block text-[11px] font-medium text-[var(--ger-muted)] mb-1"
+                        >
+                          {tAll.txModal.category}
+                        </label>
+                        <select
+                          id="contrib-category"
+                          value={contribCategoryId}
+                          onChange={(e) => setContribCategoryId(e.target.value)}
+                          className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)] px-2.5 py-2 text-xs text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+                        >
+                          {expenseCategories.map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {localizeCategoryName(cat, language)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : null}
+                  </div>
+                  <p className="text-[11px] text-[var(--ger-muted)] leading-relaxed">
+                    {language === 'mn'
+                      ? 'Данснаас хасах үед гүйлгээний бүртгэлд автоматаар зардал болгон бичигдэнэ.'
+                      : 'Deducting from an account also records a linked expense transaction in your ledger.'}
+                  </p>
+                </div>
+              ) : null}
 
               <div className="flex items-center justify-end gap-3 border-t border-[var(--ger-border)] pt-4">
                 <button

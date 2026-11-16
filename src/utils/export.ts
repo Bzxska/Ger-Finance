@@ -5,6 +5,8 @@ import {
   BANK_OPTIONS,
   BankCode,
   Budget,
+  BusinessExpense,
+  BusinessVenture,
   Category,
   CategoryType,
   CURRENCIES,
@@ -85,6 +87,49 @@ export function transactionsToCSV(
       escapeCsvCell(signedAmount),
       escapeCsvCell(rowCurrency),
       escapeCsvCell(tx.notes),
+    ].join(',');
+  });
+
+  return `\uFEFF${[headers.join(','), ...rows].join('\r\n')}`;
+}
+
+export function businessEntriesToCSV(
+  entries: BusinessExpense[],
+  ventures: BusinessVenture[],
+  accounts: Account[],
+  fallbackCurrency: CurrencyCode
+): string {
+  const ventureMap = new Map(ventures.map((v) => [v.id, v.name]));
+  const accountMap = new Map(accounts.map((a) => [a.id, a]));
+
+  const headers = [
+    'Date',
+    'Type',
+    'Description',
+    'Venture',
+    'Category',
+    'Account',
+    'Amount',
+    'Currency',
+    'Notes',
+  ];
+
+  const rows = entries.map((entry) => {
+    const resolvedType = entry.type === 'income' ? 'income' : 'expense';
+    const ventureName = entry.ventureId ? (ventureMap.get(entry.ventureId) ?? entry.ventureId) : 'General Business';
+    const accName = entry.accountId ? (accountMap.get(entry.accountId)?.name ?? entry.accountId) : '';
+    const signedAmt = resolvedType === 'expense' ? (-entry.amount).toFixed(2) : entry.amount.toFixed(2);
+    const cur = entry.currency ?? fallbackCurrency;
+    return [
+      escapeCsvCell(entry.date),
+      escapeCsvCell(resolvedType),
+      escapeCsvCell(entry.name),
+      escapeCsvCell(ventureName),
+      escapeCsvCell(entry.category),
+      escapeCsvCell(accName),
+      escapeCsvCell(signedAmt),
+      escapeCsvCell(cur),
+      escapeCsvCell(entry.notes ?? ''),
     ].join(',');
   });
 

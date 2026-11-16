@@ -9,13 +9,16 @@ import { auth, googleProvider, testFirestoreConnection } from '../lib/firebase';
 import {
   contributeToGoalAtomic,
   createCustomCategory,
+  deleteCategoryWithReassign,
   deleteGoal,
   deleteLoan,
   deleteSubscription,
   deleteTransactionAtomic,
+  deleteVentureWithCleanup,
   ensureUserInitialized,
   generateSafeId,
   importBackupAtomic,
+  importTransactionsBatchAtomic,
   recordLoanPaymentAtomic,
   removeBudget,
   saveAccount,
@@ -26,6 +29,7 @@ import {
   setAccountArchived,
   subscribeUserWorkspace,
   toggleSubscriptionActive,
+  updateCustomCategory,
   updateUserCurrency,
   updateUserExchangeRates,
   updateUserLanguage,
@@ -46,6 +50,7 @@ import {
   DEFAULT_USD_EXCHANGE_RATES,
   ExchangeRatesMap,
   Goal,
+  GoalContributionOptions,
   GoalInput,
   LanguageCode,
   Loan,
@@ -60,6 +65,7 @@ import {
   BusinessVenture,
   BusinessInvoice,
   BusinessExpense,
+  VentureDeleteMode,
 } from '../types/finance';
 import {
   buildAccountCurrencyMap,
@@ -491,7 +497,12 @@ function createFreshSandboxWorkspace(uid: string) {
   };
 }
 
-export function useFinanceWorkspace() {
+export function useFinanceWorkspace(options?: {
+  onNavigateToSubscriptions?: () => void;
+}) {
+  const onNavigateToSubscriptionsRef = useRef(options?.onNavigateToSubscriptions);
+  onNavigateToSubscriptionsRef.current = options?.onNavigateToSubscriptions;
+
   const params =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const isAutostartSandbox = params?.get('autostart') === '1';
@@ -501,6 +512,18 @@ export function useFinanceWorkspace() {
   const [user, setUser] = useState<User | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+
+  const [guestCurrency, setGuestCurrency] = useState<CurrencyCode>(() => {
+    try {
+      const saved = window.localStorage.getItem('ger_finance_currency');
+      if (saved === 'USD' || saved === 'MNT' || saved === 'EUR' || saved === 'CNY') {
+        return saved;
+      }
+      return 'USD';
+    } catch {
+      return 'USD';
+    }
+  });
 
   const [guestLanguage, setGuestLanguage] = useState<LanguageCode>(() => {
     try {
@@ -549,7 +572,7 @@ export function useFinanceWorkspace() {
   const fxSyncInFlightRef = useRef(false);
   const pendingThemeRef = useRef<ThemeMode | null>(null);
 
-  const activeCurrency: CurrencyCode = profile?.currency ?? 'USD';
+  const activeCurrency: CurrencyCode = profile?.currency ?? guestCurrency;
   const activeLanguage: LanguageCode = profile?.language ?? guestLanguage;
   const activeTheme: ThemeMode = profile?.theme ?? guestTheme;
   const activePaydayDay: number = clampPaydayDay(profile?.paydayDay);
@@ -573,12 +596,20 @@ export function useFinanceWorkspace() {
   }, [activeTheme]);
 
   const pushToast = useCallback(
-    (type: ToastItem['type'], title: string, message?: string) => {
+    (
+      type: ToastItem['type'],
+      title: string,
+      message?: string,
+      action?: { actionLabel?: string; onAction?: () => void }
+    ) => {
       const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      setToasts((prev) => [...prev.slice(-1), { id, type, title, message }]);
+      setToasts((prev) => [
+        ...prev.slice(-1),
+        { id, type, title, message, actionLabel: action?.actionLabel, onAction: action?.onAction },
+      ]);
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3600);
+      }, action?.onAction ? 6500 : 3600);
     },
     []
   );
@@ -625,7 +656,17 @@ export function useFinanceWorkspace() {
           return `${st.subscription.name} (${when})`;
         })
         .join(' · ');
-      pushToast('info', t.toasts.renewalAlertTitle(due.length), t.toasts.renewalAlertDesc(summary));
+      pushToast(
+        'info',
+        t.toasts.renewalAlertTitle(due.length),
+        t.toasts.renewalAlertDesc(summary),
+        onNavigateToSubscriptionsRef.current
+          ? {
+              actionLabel: t.toasts.renewalAlertAction,
+              onAction: () => onNavigateToSubscriptionsRef.current?.(),
+            }
+          : undefined
+      );
     }
   }, [loadingData, subscriptions, activeLanguage, pushToast]);
 
@@ -705,6 +746,9 @@ export function useFinanceWorkspace() {
               return;
             }
             setProfile(p);
+            if (p?.currency) {
+              setGuestCurrency(p.currency);
+            }
             if (p?.theme) {
               setGuestTheme(p.theme);
             }
@@ -813,6 +857,12 @@ export function useFinanceWorkspace() {
 
   const handleChangeCurrency = useCallback(
     async (nextCurrency: CurrencyCode) => {
+      setGuestCurrency(nextCurrency);
+      try {
+        window.localStorage.setItem('ger_finance_currency', nextCurrency);
+      } catch {
+        // ignore storage errors
+      }
       const t = getTranslations(activeLanguage);
       if (isAutostartSandbox) {
         setProfile((prev) => (prev ? { ...prev, currency: nextCurrency } : null));
@@ -1254,6 +1304,73 @@ export function useFinanceWorkspace() {
     [activeLanguage, isAutostartSandbox, user, pushToast]
   );
 
+  const handleImportTransactionsBatch = useCallback(
+    async (inputs: TransactionInput[]) => {
+      if (inputs.length === 0) return 0;
+      const t = getTranslations(activeLanguage);
+      if (isAutostartSandbox) {
+        const accountCurrencyMap = buildAccountCurrencyMap(accounts, activeCurrency);
+        const netDeltas: Record<string, number> = {};
+        const newTxs: Transaction[] = [];
+        for (const inp of inputs) {
+          const resolvedCur = inp.currency ?? accountCurrencyMap[inp.accountId] ?? activeCurrency;
+          const rowDeltas = computeTransactionBalanceDeltas(
+            { ...inp, currency: resolvedCur },
+            null,
+            accountCurrencyMap,
+            activeExchangeRates,
+            activeCurrency
+          );
+          for (const [accId, d] of Object.entries(rowDeltas)) {
+            netDeltas[accId] = Math.round(((netDeltas[accId] ?? 0) + d) * 10000) / 10000;
+          }
+          newTxs.push({
+            id: generateSafeId('tx'),
+            uid: 'sandbox_user',
+            type: inp.type,
+            amount: inp.amount,
+            currency: resolvedCur,
+            categoryId: inp.categoryId,
+            accountId: inp.accountId,
+            toAccountId: inp.toAccountId || '',
+            recurringId: '',
+            loanId: '',
+            date: inp.date,
+            merchant: inp.merchant,
+            notes: inp.notes,
+            createdAtMs: Date.now(),
+          });
+        }
+        setAccounts((prev) =>
+          prev.map((acc) => {
+            const delta = netDeltas[acc.id] ?? 0;
+            return delta === 0
+              ? acc
+              : { ...acc, balance: Math.round((acc.balance + delta) * 10000) / 10000 };
+          })
+        );
+        setTransactions((prev) => [...newTxs, ...prev]);
+        pushToast('success', t.toasts.csvImported, t.toasts.csvImportedDesc(newTxs.length));
+        return newTxs.length;
+      }
+
+      if (!user) return 0;
+      try {
+        const count = await importTransactionsBatchAtomic(user.uid, inputs);
+        pushToast('success', t.toasts.csvImported, t.toasts.csvImportedDesc(count));
+        return count;
+      } catch (error) {
+        pushToast(
+          'error',
+          t.toasts.genericError,
+          error instanceof Error ? error.message : undefined
+        );
+        throw error;
+      }
+    },
+    [accounts, activeCurrency, activeExchangeRates, activeLanguage, isAutostartSandbox, user, pushToast]
+  );
+
   const handleCreateCategory = useCallback(
     async (data: { name: string; type: CategoryType; color: string }) => {
       const t = getTranslations(activeLanguage);
@@ -1269,6 +1386,73 @@ export function useFinanceWorkspace() {
       try {
         await createCustomCategory(user.uid, data);
         pushToast('success', t.toasts.catCreated, data.name);
+      } catch {
+        pushToast('error', t.toasts.genericError);
+      }
+    },
+    [activeLanguage, isAutostartSandbox, user, pushToast]
+  );
+
+  const handleUpdateCategory = useCallback(
+    async (categoryId: string, data: { name: string; type: CategoryType; color: string }) => {
+      const t = getTranslations(activeLanguage);
+      if (isAutostartSandbox) {
+        setCategories((prev) =>
+          prev.map((c) => (c.id === categoryId ? { ...c, ...data } : c))
+        );
+        pushToast('success', t.toasts.catUpdated, data.name);
+        return;
+      }
+      if (!user) return;
+      try {
+        await updateCustomCategory(user.uid, categoryId, data);
+        pushToast('success', t.toasts.catUpdated, data.name);
+      } catch {
+        pushToast('error', t.toasts.genericError);
+      }
+    },
+    [activeLanguage, isAutostartSandbox, user, pushToast]
+  );
+
+  const handleDeleteCategory = useCallback(
+    async (categoryId: string, replacementCategoryId: string) => {
+      const t = getTranslations(activeLanguage);
+      if (isAutostartSandbox) {
+        setTransactions((prev) =>
+          prev.map((tx) =>
+            tx.categoryId === categoryId ? { ...tx, categoryId: replacementCategoryId } : tx
+          )
+        );
+        setSubscriptions((prev) =>
+          prev.map((sub) =>
+            sub.categoryId === categoryId ? { ...sub, categoryId: replacementCategoryId } : sub
+          )
+        );
+        setBudgets((prev) => {
+          const oldBud = prev.find((b) => b.categoryId === categoryId);
+          const hasReplacementBud = prev.some((b) => b.categoryId === replacementCategoryId);
+          const remaining = prev.filter((b) => b.categoryId !== categoryId);
+          if (oldBud && !hasReplacementBud) {
+            return [
+              ...remaining,
+              {
+                id: replacementCategoryId,
+                uid: 'sandbox_user',
+                categoryId: replacementCategoryId,
+                limit: oldBud.limit,
+              },
+            ];
+          }
+          return remaining;
+        });
+        setCategories((prev) => prev.filter((c) => c.id !== categoryId));
+        pushToast('success', t.toasts.catDeleted);
+        return;
+      }
+      if (!user) return;
+      try {
+        await deleteCategoryWithReassign(user.uid, categoryId, replacementCategoryId);
+        pushToast('success', t.toasts.catDeleted);
       } catch {
         pushToast('error', t.toasts.genericError);
       }
@@ -1425,7 +1609,12 @@ export function useFinanceWorkspace() {
   );
 
   const handleContributeToGoal = useCallback(
-    async (goal: Goal, addAmount: number, deductAccountId?: string) => {
+    async (
+      goal: Goal,
+      addAmount: number,
+      deductAccountId?: string,
+      options?: GoalContributionOptions
+    ) => {
       const t = getTranslations(activeLanguage);
       if (isAutostartSandbox) {
         setGoals((prev) =>
@@ -1436,35 +1625,47 @@ export function useFinanceWorkspace() {
           )
         );
         if (deductAccountId) {
+          const fundingAcc = accounts.find((a) => a.id === deductAccountId);
+          const accCur = fundingAcc?.currency ?? activeCurrency;
+          const debitAmt =
+            Math.round(
+              convertCurrency(addAmount, goal.currency, accCur, activeExchangeRates) * 10000
+            ) / 10000;
           setAccounts((prev) =>
-            prev.map((acc) => {
-              if (acc.id !== deductAccountId) return acc;
-              const accCur = acc.currency ?? activeCurrency;
-              const debitAmt = convertCurrency(
-                addAmount,
-                goal.currency,
-                accCur,
-                activeExchangeRates
-              );
-              return {
-                ...acc,
-                balance: Math.round((acc.balance - debitAmt) * 10000) / 10000,
-              };
-            })
+            prev.map((acc) =>
+              acc.id === deductAccountId
+                ? { ...acc, balance: Math.round((acc.balance - debitAmt) * 10000) / 10000 }
+                : acc
+            )
           );
+          const newTx: Transaction = {
+            id: generateSafeId('tx'),
+            uid: 'sandbox_user',
+            type: 'expense',
+            amount: debitAmt,
+            currency: accCur,
+            categoryId: options?.categoryId || 'cat_housing',
+            accountId: deductAccountId,
+            toAccountId: '',
+            date: options?.dateISO || getTodayISO(),
+            merchant: goal.name,
+            notes: options?.notes || 'Goal contribution',
+            createdAtMs: Date.now(),
+          };
+          setTransactions((prev) => [newTx, ...prev]);
         }
         pushToast('success', t.toasts.goalContributed, goal.name);
         return;
       }
       if (!user) return;
       try {
-        await contributeToGoalAtomic(user.uid, goal.id, addAmount, deductAccountId);
+        await contributeToGoalAtomic(user.uid, goal.id, addAmount, deductAccountId, options);
         pushToast('success', t.toasts.goalContributed, goal.name);
       } catch {
         pushToast('error', t.toasts.genericError);
       }
     },
-    [activeCurrency, activeExchangeRates, activeLanguage, isAutostartSandbox, user, pushToast]
+    [accounts, activeCurrency, activeExchangeRates, activeLanguage, isAutostartSandbox, user, pushToast]
   );
 
   const handleDeleteGoal = useCallback(
@@ -1655,6 +1856,58 @@ export function useFinanceWorkspace() {
     [activeLanguage, isAutostartSandbox, user, pushToast]
   );
 
+  const handleDeleteVentureWithCleanup = useCallback(
+    async (ventureId: string, mode: VentureDeleteMode) => {
+      const t = getTranslations(activeLanguage);
+      if (isAutostartSandbox) {
+        if (mode === 'reassign') {
+          setBusinessExpenses((prev) =>
+            prev.map((item) => (item.ventureId === ventureId ? { ...item, ventureId: '' } : item))
+          );
+        } else {
+          const linked = businessExpenses.filter((b) => b.ventureId === ventureId);
+          const deltas: Record<string, number> = {};
+          for (const item of linked) {
+            if (!item.accountId) continue;
+            const targetAcc = accounts.find((a) => a.id === item.accountId);
+            const accCur = targetAcc?.currency ?? activeCurrency;
+            const conv = convertCurrency(item.amount, item.currency, accCur, activeExchangeRates);
+            const rev = item.type === 'income' ? -conv : conv;
+            deltas[item.accountId] = Math.round(((deltas[item.accountId] ?? 0) + rev) * 10000) / 10000;
+          }
+          setAccounts((prev) =>
+            prev.map((acc) => {
+              const delta = deltas[acc.id] ?? 0;
+              return delta === 0
+                ? acc
+                : { ...acc, balance: Math.round((acc.balance + delta) * 10000) / 10000 };
+            })
+          );
+          setBusinessExpenses((prev) => prev.filter((item) => item.ventureId !== ventureId));
+        }
+        setInvoices((prev) => prev.filter((inv) => inv.ventureId !== ventureId));
+        setVentures((prev) => prev.filter((v) => v.id !== ventureId));
+        pushToast(
+          'success',
+          mode === 'reassign' ? t.toasts.ventureReassigned : t.toasts.ventureEntriesDeleted
+        );
+        return;
+      }
+
+      if (!user) return;
+      try {
+        await deleteVentureWithCleanup(user.uid, ventureId, mode);
+        pushToast(
+          'success',
+          mode === 'reassign' ? t.toasts.ventureReassigned : t.toasts.ventureEntriesDeleted
+        );
+      } catch {
+        pushToast('error', t.toasts.genericError);
+      }
+    },
+    [accounts, activeCurrency, activeExchangeRates, activeLanguage, businessExpenses, isAutostartSandbox, user, pushToast]
+  );
+
   const effectiveUser = isAutostartSandbox
     ? {
         uid: 'sandbox_user',
@@ -1709,9 +1962,12 @@ export function useFinanceWorkspace() {
     handleToggleFxAutoSync,
     handleSaveTransaction,
     handleDeleteTransaction,
+    handleImportTransactionsBatch,
     handleSaveAccount,
     handleToggleArchiveAccount,
     handleCreateCategory,
+    handleUpdateCategory,
+    handleDeleteCategory,
     handleSaveBudget,
     handleDeleteBudget,
     handleSaveSubscription,
@@ -1723,6 +1979,7 @@ export function useFinanceWorkspace() {
     handleSaveLoan,
     handleRecordLoanPayment,
     handleDeleteLoan,
+    handleDeleteVentureWithCleanup,
     handleImportBackup,
   };
 }

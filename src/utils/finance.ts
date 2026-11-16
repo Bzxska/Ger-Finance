@@ -1611,7 +1611,15 @@ export function filterTransactions(
     if (filters.accountId && tx.accountId !== filters.accountId && tx.toAccountId !== filters.accountId) {
       return false;
     }
-    if (filters.startDate && tx.date < filters.startDate) return false;
+    if (filters.periodStartISO && tx.date < filters.periodStartISO) return false;
+    if (filters.periodEndISO && tx.date > filters.periodEndISO) return false;
+    if (filters.startDate) {
+      if (filters.dateMatchMode === 'on') {
+        if (tx.date !== filters.startDate) return false;
+      } else if (tx.date < filters.startDate) {
+        return false;
+      }
+    }
     if (filters.endDate && tx.date > filters.endDate) return false;
     if (searchLower) {
       const resolvedCat = catMap.get(tx.categoryId) ?? '';

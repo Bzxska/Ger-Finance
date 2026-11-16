@@ -12,7 +12,7 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed bottom-20 right-4 z-50 flex flex-col gap-2 md:bottom-6 md:right-6 max-w-xs sm:max-w-sm w-[calc(100vw-2rem)]"
+      className="no-print pointer-events-none fixed bottom-20 right-4 z-50 flex flex-col gap-2 md:bottom-6 md:right-6 max-w-xs sm:max-w-sm w-[calc(100vw-2rem)]"
     >
       {toasts.map((toast) => {
         const Icon =
@@ -39,6 +39,18 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
               <p className="font-medium text-[var(--ger-ink)] leading-snug">{toast.title}</p>
               {toast.message ? (
                 <p className="mt-0.5 text-xs text-[var(--ger-muted)] leading-relaxed">{toast.message}</p>
+              ) : null}
+              {toast.onAction && toast.actionLabel ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.onAction?.();
+                    onDismiss(toast.id);
+                  }}
+                  className="mt-1.5 inline-flex items-center text-xs font-semibold text-[var(--ger-accent)] hover:text-[var(--ger-accent-hover)] transition-colors cursor-pointer"
+                >
+                  {toast.actionLabel}
+                </button>
               ) : null}
             </div>
             <button

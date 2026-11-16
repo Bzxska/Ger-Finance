@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Sparkles,
   Sun,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -112,6 +113,11 @@ interface AccountsSettingsViewProps {
     type: CategoryType;
     color: string;
   }) => Promise<void>;
+  onUpdateCategory?: (
+    categoryId: string,
+    data: { name: string; type: CategoryType; color: string }
+  ) => Promise<void>;
+  onDeleteCategory?: (categoryId: string, replacementCategoryId: string) => Promise<void>;
   onRequestImportBackup: (payload: BackupPayload) => void;
   onNotify: (type: 'success' | 'error' | 'info', title: string, message?: string) => void;
 }
@@ -169,6 +175,8 @@ export function AccountsSettingsView({
   onSaveAccount,
   onToggleArchiveAccount,
   onCreateCategory,
+  onUpdateCategory,
+  onDeleteCategory,
   onRequestImportBackup,
   onNotify,
 }: AccountsSettingsViewProps) {
@@ -206,11 +214,16 @@ export function AccountsSettingsView({
   }, [exchangeRates]);
 
   const [catModalOpen, setCatModalOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [catName, setCatName] = useState('');
   const [catType, setCatType] = useState<CategoryType>('expense');
   const [catColor, setCatColor] = useState('#38BDF8');
   const [catErrors, setCatErrors] = useState<ValidationErrors>({});
   const [savingCat, setSavingCat] = useState(false);
+
+  const [deletingCategory, setDeletingCategory] = useState<Category | null>(null);
+  const [replacementCatId, setReplacementCatId] = useState('');
+  const [deletingCatBusy, setDeletingCatBusy] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -352,6 +365,36 @@ export function AccountsSettingsView({
     }
   };
 
+  const openCreateCategoryModal = () => {
+    setEditingCategory(null);
+    setCatName('');
+    setCatType('expense');
+    setCatColor('#38BDF8');
+    setCatErrors({});
+    setCatModalOpen(true);
+  };
+
+  const openEditCategoryModal = (cat: Category) => {
+    setEditingCategory(cat);
+    setCatName(localizeCategoryName(cat, language));
+    setCatType(cat.type);
+    setCatColor(cat.color);
+    setCatErrors({});
+    setCatModalOpen(true);
+  };
+
+  const openDeleteCategoryModal = (cat: Category) => {
+    const candidates = categories
+      .filter((c) => c.id !== cat.id)
+      .sort((a, b) => {
+        if (a.type === cat.type && b.type !== cat.type) return -1;
+        if (a.type !== cat.type && b.type === cat.type) return 1;
+        return 0;
+      });
+    setDeletingCategory(cat);
+    setReplacementCatId(candidates[0]?.id ?? '');
+  };
+
   const handleCategorySubmit = async (e: FormEvent) => {
     e.preventDefault();
     const res = validateCategoryInput({ name: catName, color: catColor }, language);
@@ -361,11 +404,31 @@ export function AccountsSettingsView({
     }
     setSavingCat(true);
     try {
-      await onCreateCategory({ name: catName.trim(), type: catType, color: catColor });
+      if (editingCategory && onUpdateCategory) {
+        await onUpdateCategory(editingCategory.id, {
+          name: catName.trim(),
+          type: catType,
+          color: catColor,
+        });
+      } else {
+        await onCreateCategory({ name: catName.trim(), type: catType, color: catColor });
+      }
       setCatModalOpen(false);
+      setEditingCategory(null);
       setCatName('');
     } finally {
       setSavingCat(false);
+    }
+  };
+
+  const handleConfirmDeleteCategory = async () => {
+    if (!deletingCategory || !onDeleteCategory || !replacementCatId) return;
+    setDeletingCatBusy(true);
+    try {
+      await onDeleteCategory(deletingCategory.id, replacementCatId);
+      setDeletingCategory(null);
+    } finally {
+      setDeletingCatBusy(false);
     }
   };
 
@@ -706,10 +769,7 @@ export function AccountsSettingsView({
             </div>
             <button
               type="button"
-              onClick={() => {
-                setCatErrors({});
-                setCatModalOpen(true);
-              }}
+              onClick={openCreateCategoryModal}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] whitespace-nowrap shrink-0"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -733,9 +793,33 @@ export function AccountsSettingsView({
                     {localizeCategoryName(cat, language)}
                   </span>
                 </div>
-                <span className="text-[var(--ger-muted)] shrink-0">
-                  {cat.type === 'income' ? tAll.transactions.income : tAll.transactions.expense}
-                </span>
+                <div className="flex items-center gap-1 shrink-0">
+                  <span className="text-[var(--ger-muted)] mr-1">
+                    {cat.type === 'income' ? tAll.transactions.income : tAll.transactions.expense}
+                  </span>
+                  {onUpdateCategory ? (
+                    <button
+                      type="button"
+                      onClick={() => openEditCategoryModal(cat)}
+                      aria-label={`${t.editCategoryBtn} ${localizeCategoryName(cat, language)}`}
+                      title={t.editCategoryBtn}
+                      className="rounded p-1 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
+                    >
+                      <Pencil className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  ) : null}
+                  {onDeleteCategory && !cat.isDefault ? (
+                    <button
+                      type="button"
+                      onClick={() => openDeleteCategoryModal(cat)}
+                      aria-label={`${t.deleteCategoryBtn} ${localizeCategoryName(cat, language)}`}
+                      title={t.deleteCategoryBtn}
+                      className="rounded p-1 text-[var(--ger-muted)] hover:bg-[var(--ger-negative)]/15 hover:text-[var(--ger-negative)] transition-colors"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
               </div>
             ))}
           </div>
@@ -1304,7 +1388,7 @@ export function AccountsSettingsView({
         </div>
       ) : null}
 
-      {/* Create Category Modal */}
+      {/* Create / Edit Category Modal */}
       {catModalOpen ? (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -1316,11 +1400,14 @@ export function AccountsSettingsView({
           <div className="w-full max-w-md rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-6">
             <div className="flex items-center justify-between border-b border-[var(--ger-border)] pb-4">
               <h2 id="cat-modal-title" className="text-lg font-semibold text-[var(--ger-ink)]">
-                {t.newCategoryTitle}
+                {editingCategory ? t.editCategoryTitle : t.newCategoryTitle}
               </h2>
               <button
                 type="button"
-                onClick={() => setCatModalOpen(false)}
+                onClick={() => {
+                  setCatModalOpen(false);
+                  setEditingCategory(null);
+                }}
                 disabled={savingCat}
                 aria-label={tAll.txModal.cancel}
                 className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
@@ -1409,12 +1496,118 @@ export function AccountsSettingsView({
                   disabled={savingCat}
                   className="rounded-lg bg-[var(--ger-btn-bg)] px-5 py-2 text-sm font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] disabled:opacity-60"
                 >
-                  {savingCat ? t.creating : t.createCategoryBtn}
+                  {savingCat
+                    ? t.creating
+                    : editingCategory
+                      ? t.saveCategoryBtn
+                      : t.createCategoryBtn}
                 </button>
               </div>
             </form>
           </div>
         </div>
+      ) : null}
+
+      {/* Delete Category & Reassign Modal */}
+      {deletingCategory ? (
+        (() => {
+          const affectedTxCount = transactions.filter(
+            (tx) => tx.categoryId === deletingCategory.id
+          ).length;
+          const affectedSubCount = subscriptions.filter(
+            (s) => s.categoryId === deletingCategory.id
+          ).length;
+          const affectedBudgetCount = budgets.filter(
+            (b) => b.categoryId === deletingCategory.id
+          ).length;
+          const replacementOptions = categories
+            .filter((c) => c.id !== deletingCategory.id)
+            .sort((a, b) => {
+              if (a.type === deletingCategory.type && b.type !== deletingCategory.type) return -1;
+              if (a.type !== deletingCategory.type && b.type === deletingCategory.type) return 1;
+              return 0;
+            });
+
+          return (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center p-4"
+              style={{ backgroundColor: 'var(--ger-overlay)' }}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-cat-modal-title"
+            >
+              <div className="w-full max-w-md rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-6 space-y-4">
+                <div className="flex items-center justify-between border-b border-[var(--ger-border)] pb-3">
+                  <h2
+                    id="delete-cat-modal-title"
+                    className="text-lg font-semibold text-[var(--ger-ink)]"
+                  >
+                    {t.deleteCategoryTitle}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => !deletingCatBusy && setDeletingCategory(null)}
+                    disabled={deletingCatBusy}
+                    aria-label={tAll.txModal.cancel}
+                    className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <p className="text-xs leading-relaxed text-[var(--ger-muted)]">
+                  {t.deleteCategoryDesc(
+                    localizeCategoryName(deletingCategory, language),
+                    affectedTxCount,
+                    affectedSubCount,
+                    affectedBudgetCount
+                  )}
+                </p>
+
+                <div>
+                  <label
+                    htmlFor="reassign-cat-select"
+                    className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5"
+                  >
+                    {t.reassignCategoryLabel}
+                  </label>
+                  <select
+                    id="reassign-cat-select"
+                    value={replacementCatId}
+                    onChange={(e) => setReplacementCatId(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+                  >
+                    {replacementOptions.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {localizeCategoryName(c, language)} (
+                        {c.type === 'income' ? tAll.transactions.income : tAll.transactions.expense})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center justify-end gap-3 border-t border-[var(--ger-border)] pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setDeletingCategory(null)}
+                    disabled={deletingCatBusy}
+                    className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 py-2 text-sm font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
+                  >
+                    {tAll.txModal.cancel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmDeleteCategory()}
+                    disabled={deletingCatBusy || !replacementCatId}
+                    className="rounded-lg bg-[var(--ger-negative)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                  >
+                    {deletingCatBusy ? t.deleting : t.confirmDeleteCategoryBtn}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()
       ) : null}
     </div>
   );

@@ -419,6 +419,15 @@ export interface TransactionInput {
   inlineCategoryColor?: string;
 }
 
+export type DateMatchMode = 'on' | 'from';
+export type VentureDeleteMode = 'reassign' | 'delete_entries';
+
+export interface GoalContributionOptions {
+  categoryId?: string;
+  dateISO?: string;
+  notes?: string;
+}
+
 export interface TransactionFilters {
   search: string;
   type: 'all' | TransactionType;
@@ -426,6 +435,9 @@ export interface TransactionFilters {
   accountId: string;
   startDate: string;
   endDate: string;
+  dateMatchMode?: DateMatchMode;
+  periodStartISO?: string;
+  periodEndISO?: string;
 }
 
 export interface DefaultCategorySeed {
@@ -453,6 +465,8 @@ export interface ToastItem {
   type: 'success' | 'error' | 'info';
   title: string;
   message?: string;
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 export interface BackupPayload {
