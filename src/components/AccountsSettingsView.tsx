@@ -41,7 +41,6 @@ import {
   Transaction,
 } from '../types/finance';
 import {
-  convertCurrency,
   formatCurrency,
   formatNumberInput,
   getCurrencyMeta,
@@ -501,95 +500,6 @@ export function AccountsSettingsView({
         </button>
       </div>
 
-      {/* Active Accounts */}
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-[var(--ger-ink)]">{t.activeAccounts}</h2>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {activeAccounts.map((acc) => {
-            const isRevealed = revealedAccIds.has(acc.id);
-            const hasAccNumber = Boolean(acc.accountNumber && acc.accountNumber.trim());
-            const maskedNum = maskAccountNumber(acc.accountNumber);
-            const bankDisplay = localizeBankName(acc.bankName, language, acc.customBankName);
-            const accCur = acc.currency ?? currency;
-            const convertedBalance = convertCurrency(acc.balance, accCur, currency, exchangeRates);
-
-            return (
-              <div
-                key={acc.id}
-                className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 flex flex-col justify-between gap-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h3 className="truncate text-base font-semibold text-[var(--ger-ink)]">
-                      {acc.name}
-                    </h3>
-                    <p className="mt-0.5 text-xs text-[var(--ger-muted)]">
-                      {bankDisplay ? `${bankDisplay} · ` : ''}
-                      {localizeAccountType(acc.type, language)} · {accCur}
-                    </p>
-                    {hasAccNumber ? (
-                      <div className="mt-1.5 flex items-center gap-1.5">
-                        <span className="text-xs font-num tabular-nums text-[var(--ger-ink-secondary)]">
-                          {isRevealed ? acc.accountNumber : maskedNum}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => toggleRevealAccount(acc.id)}
-                          aria-label={isRevealed ? t.hideAccountNumber : t.showAccountNumber}
-                          title={isRevealed ? t.hideAccountNumber : t.showAccountNumber}
-                          className="rounded p-1 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
-                        >
-                          {isRevealed ? (
-                            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                          ) : (
-                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                        </button>
-                      </div>
-                    ) : null}
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditAccount(acc)}
-                      aria-label={`${tAll.transactions.editBtn} ${acc.name}`}
-                      className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
-                    >
-                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                    {activeAccounts.length > 1 ? (
-                      <button
-                        type="button"
-                        onClick={() => onToggleArchiveAccount(acc)}
-                        aria-label={`Archive ${acc.name}`}
-                        className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-warning)] transition-colors"
-                      >
-                        <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div>
-                  <p
-                    className={`text-2xl font-semibold font-num tabular-nums ${
-                      acc.balance < 0 ? 'text-[var(--ger-negative)]' : 'text-[var(--ger-ink)]'
-                    }`}
-                  >
-                    {formatCurrency(acc.balance, accCur)}
-                  </p>
-                  {accCur !== currency ? (
-                    <p className="mt-1 text-xs text-[var(--ger-subtle)] font-num tabular-nums">
-                      {t.convertedApprox(formatCurrency(convertedBalance, currency))}
-                    </p>
-                  ) : null}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
       {/* Archived Accounts */}
       {archivedAccounts.length > 0 ? (
         <section className="space-y-3">
@@ -707,8 +617,8 @@ export function AccountsSettingsView({
                           {accCur}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate text-[11px] text-[var(--ger-muted)]">
-                        {bankLabel || t.noBankOption}
+                      <p className="mt-0.5 truncate text-[11px] text-[var(--ger-muted)] font-num tabular-nums">
+                        {bankLabel || t.noBankOption} · {formatCurrency(acc.balance, accCur)}
                       </p>
                     </div>
                   </div>
@@ -751,6 +661,17 @@ export function AccountsSettingsView({
                     >
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
+                    {activeAccounts.length > 1 ? (
+                      <button
+                        type="button"
+                        onClick={() => onToggleArchiveAccount(acc)}
+                        aria-label={`Archive ${acc.name}`}
+                        title={`Archive ${acc.name}`}
+                        className="rounded-md p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-warning)] transition-colors"
+                      >
+                        <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               );
