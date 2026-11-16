@@ -103,12 +103,10 @@ export function TransactionsView({
     const range = getPeriodDateRange(periodScope, selectedMonth, selectedWeekStartISO, paydayDay);
     const startDate =
       filters.startDate && filters.startDate > range.startISO ? filters.startDate : range.startISO;
-    const endDate =
-      filters.endDate && filters.endDate < range.endISO ? filters.endDate : range.endISO;
     return {
       ...filters,
       startDate,
-      endDate,
+      endDate: range.endISO,
     };
   }, [filters, periodScope, selectedMonth, selectedWeekStartISO, paydayDay]);
 
@@ -123,8 +121,7 @@ export function TransactionsView({
     filters.type !== 'all' ||
     filters.categoryId !== '' ||
     filters.accountId !== '' ||
-    filters.startDate !== '' ||
-    filters.endDate !== '';
+    filters.startDate !== '';
 
   const handleResetFilters = () => {
     setPeriodScope('all');
@@ -312,7 +309,7 @@ export function TransactionsView({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
             <label htmlFor="filter-category" className="block text-[11px] text-[var(--ger-muted)] mb-1">
               {t.category}
@@ -356,33 +353,15 @@ export function TransactionsView({
             <label htmlFor="filter-start-date" className="block text-[11px] text-[var(--ger-muted)] mb-1">
               {t.fromDate}
             </label>
-            <input
-              id="filter-start-date"
-              type="date"
-              value={filters.startDate}
-              onChange={(e) =>
-                setFilters((f) => ({
-                  ...f,
-                  startDate: e.target.value ? normalizeISODateToMonthDays(e.target.value) : '',
-                }))
-              }
-              className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-xs text-[var(--ger-ink)] font-num tabular-nums focus:border-[var(--ger-accent)] focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="filter-end-date" className="block text-[11px] text-[var(--ger-muted)] mb-1">
-              {t.toDate}
-            </label>
             <div className="flex items-center gap-2">
               <input
-                id="filter-end-date"
+                id="filter-start-date"
                 type="date"
-                value={filters.endDate}
+                value={filters.startDate}
                 onChange={(e) =>
                   setFilters((f) => ({
                     ...f,
-                    endDate: e.target.value ? normalizeISODateToMonthDays(e.target.value) : '',
+                    startDate: e.target.value ? normalizeISODateToMonthDays(e.target.value) : '',
                   }))
                 }
                 className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-xs text-[var(--ger-ink)] font-num tabular-nums focus:border-[var(--ger-accent)] focus:outline-none"

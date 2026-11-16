@@ -26,17 +26,26 @@ export function AuthScreen({
 
   return (
     <div className="min-h-screen bg-[var(--ger-canvas)] text-[var(--ger-ink-secondary)] flex flex-col relative overflow-hidden">
-      {/* Absolute organic fluid gradient glow & user background image */}
-      <div
-        className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-65 pointer-events-none"
-        style={{ backgroundImage: `url('/assets/aistudio/Cloudy_background___14_Nov_2026__2.06_pm_efd65788.png')` }}
-      />
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[550px] bg-gradient-to-b from-white/[0.08] via-white/[0.02] to-transparent rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -top-32 left-1/4 w-[500px] h-[400px] bg-white/[0.03] rounded-full blur-3xl pointer-events-none" />
+      {/* Atmospheric background tailored for Dark/Glass vs Light mode */}
+      {theme !== 'light' ? (
+        <>
+          <div
+            className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-65 pointer-events-none"
+            style={{ backgroundImage: `url('/assets/aistudio/Cloudy_background___14_Nov_2026__2.06_pm_efd65788.png')` }}
+          />
+          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[550px] bg-gradient-to-b from-white/[0.08] via-white/[0.02] to-transparent rounded-full blur-3xl pointer-events-none" />
+          <div className="absolute -top-32 left-1/4 w-[500px] h-[400px] bg-white/[0.03] rounded-full blur-3xl pointer-events-none" />
+        </>
+      ) : (
+        <>
+          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[520px] bg-gradient-to-b from-sky-500/[0.09] via-sky-300/[0.04] to-transparent rounded-full blur-3xl pointer-events-none" />
+          <div className="absolute -top-24 right-1/4 w-[460px] h-[360px] bg-indigo-500/[0.05] rounded-full blur-3xl pointer-events-none" />
+        </>
+      )}
 
       {/* Navbar */}
       <header className="relative z-10 border-b border-[var(--ger-border)] bg-[var(--ger-canvas)]/80 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 py-3.5">
           <GerLogo size="md" showWordmark />
 
           <div className="hidden lg:flex items-center gap-8 text-[13px] font-medium tracking-wide text-[var(--ger-muted)]">
@@ -57,8 +66,8 @@ export function AuthScreen({
             </span>
           </div>
 
-          <div className="flex items-center gap-4">
-            <div className="hidden sm:flex items-center gap-2">
+          <div className="flex items-center gap-2 sm:gap-4">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <div
                 role="group"
                 aria-label={t.nav.language}
@@ -68,7 +77,7 @@ export function AuthScreen({
                   type="button"
                   onClick={() => onChangeLanguage('en')}
                   aria-pressed={language === 'en'}
-                  className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                  className={`rounded-full px-2 sm:px-3 py-1 text-[11px] font-medium transition-colors ${
                     language === 'en'
                       ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                       : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -80,7 +89,7 @@ export function AuthScreen({
                   type="button"
                   onClick={() => onChangeLanguage('mn')}
                   aria-pressed={language === 'mn'}
-                  className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                  className={`rounded-full px-2 sm:px-3 py-1 text-[11px] font-medium transition-colors ${
                     language === 'mn'
                       ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                       : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -141,7 +150,7 @@ export function AuthScreen({
               type="button"
               onClick={onSignIn}
               disabled={signingIn}
-              className="rounded-full bg-[var(--ger-btn-bg)] px-5 py-2.5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-all shadow-sm hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 disabled:opacity-60"
+              className="rounded-full bg-[var(--ger-btn-bg)] px-3.5 sm:px-5 py-2 sm:py-2.5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-all shadow-sm hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 disabled:opacity-60"
             >
               {signingIn ? t.auth.connecting : t.auth.signInBtn}
             </button>
@@ -153,7 +162,7 @@ export function AuthScreen({
       <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center px-6 py-7 sm:py-10 text-center">
         <div className="w-full max-w-3xl flex flex-col items-center space-y-4 sm:space-y-5">
           {/* Signature Sculpted Toono Orbital Medallion & Capsule */}
-          <div className="group relative inline-flex items-center gap-3 rounded-full p-[1px] bg-gradient-to-r from-[var(--ger-border)] via-[var(--ger-accent)]/45 to-[var(--ger-border)] shadow-[0_8px_30px_-8px_rgba(0,0,0,0.45)]">
+          <div className="group relative inline-flex items-center gap-3 rounded-full p-[1px] bg-gradient-to-r from-[var(--ger-border)] via-[var(--ger-accent)]/45 to-[var(--ger-border)] shadow-[0_8px_24px_-8px_rgba(15,23,42,0.14)] dark:shadow-[0_8px_30px_-8px_rgba(0,0,0,0.45)]">
             <div className="relative inline-flex items-center gap-3 rounded-full bg-[var(--ger-surface)]/95 backdrop-blur-xl pl-1.5 pr-4 py-1.5">
               {/* Unique Circular Architectural Toono Crest */}
               <div className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--ger-recessed)] border border-[var(--ger-border-strong)] shadow-inner">

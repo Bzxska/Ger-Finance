@@ -159,11 +159,25 @@ export async function ensureUserInitialized(uid: string): Promise<void> {
 
     const batch = writeBatch(db);
     if (!snap.exists()) {
+      let initialTheme: ThemeMode = 'dark';
+      let initialLanguage: LanguageCode = 'en';
+      try {
+        const storedTheme = window.localStorage.getItem('ger_finance_theme');
+        if (storedTheme === 'light' || storedTheme === 'glass' || storedTheme === 'dark') {
+          initialTheme = storedTheme;
+        }
+        const storedLang = window.localStorage.getItem('ger_finance_lang');
+        if (storedLang === 'mn' || storedLang === 'en') {
+          initialLanguage = storedLang;
+        }
+      } catch {
+        // ignore storage errors
+      }
       batch.set(userRef, {
         uid,
         currency: 'USD',
-        language: 'en',
-        theme: 'dark',
+        language: initialLanguage,
+        theme: initialTheme,
         paydayDay: 1,
         exchangeRates: { ...DEFAULT_USD_EXCHANGE_RATES },
         initialized: true,

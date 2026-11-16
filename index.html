@@ -43,11 +43,15 @@
           var t = window.localStorage.getItem('ger_finance_theme');
           var isLight = t === 'light';
           var isGlass = t === 'glass';
-          document.documentElement.classList.toggle('dark', !isLight && !isGlass);
+          var isDark = !isLight && !isGlass;
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.classList.toggle('light', isLight);
           document.documentElement.classList.toggle('glass', isGlass);
           document.documentElement.style.colorScheme = isLight ? 'light' : 'dark';
         } catch (e) {
           document.documentElement.classList.add('dark');
+          document.documentElement.classList.remove('light', 'glass');
+          document.documentElement.style.colorScheme = 'dark';
         }
       })();
     </script>

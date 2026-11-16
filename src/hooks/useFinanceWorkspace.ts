@@ -547,6 +547,7 @@ export function useFinanceWorkspace() {
   const notifiedRenewalsRef = useRef(false);
   const fxAutoAttemptedRef = useRef<string | null>(null);
   const fxSyncInFlightRef = useRef(false);
+  const pendingThemeRef = useRef<ThemeMode | null>(null);
 
   const activeCurrency: CurrencyCode = profile?.currency ?? 'USD';
   const activeLanguage: LanguageCode = profile?.language ?? guestLanguage;
@@ -557,12 +558,13 @@ export function useFinanceWorkspace() {
     [profile?.exchangeRates]
   );
 
-  // Synchronize HTML root dark/light class and color-scheme
+  // Synchronize HTML root light/dark/glass class and color-scheme
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', activeTheme === 'dark');
+    root.classList.toggle('light', activeTheme === 'light');
     root.classList.toggle('glass', activeTheme === 'glass');
-    root.style.colorScheme = activeTheme === 'glass' ? 'dark' : activeTheme;
+    root.style.colorScheme = activeTheme === 'light' ? 'light' : 'dark';
     try {
       window.localStorage.setItem('ger_finance_theme', activeTheme);
     } catch {
@@ -692,6 +694,16 @@ export function useFinanceWorkspace() {
 
         unsubWorkspace = subscribeUserWorkspace(firebaseUser.uid, {
           onProfile: (p) => {
+            if (p && pendingThemeRef.current) {
+              if (p.theme === pendingThemeRef.current) {
+                pendingThemeRef.current = null;
+                setProfile(p);
+                setGuestTheme(p.theme);
+              } else {
+                setProfile({ ...p, theme: pendingThemeRef.current });
+              }
+              return;
+            }
             setProfile(p);
             if (p?.theme) {
               setGuestTheme(p.theme);
@@ -845,24 +857,36 @@ export function useFinanceWorkspace() {
 
   const handleChangeTheme = useCallback(
     async (nextTheme: ThemeMode) => {
+      pendingThemeRef.current = nextTheme;
       setGuestTheme(nextTheme);
+      const root = document.documentElement;
+      root.classList.toggle('dark', nextTheme === 'dark');
+      root.classList.toggle('light', nextTheme === 'light');
+      root.classList.toggle('glass', nextTheme === 'glass');
+      root.style.colorScheme = nextTheme === 'light' ? 'light' : 'dark';
       try {
         window.localStorage.setItem('ger_finance_theme', nextTheme);
       } catch {
         // ignore storage errors
       }
+      setProfile((prev) => (prev ? { ...prev, theme: nextTheme } : null));
       const t = getTranslations(activeLanguage);
       if (isAutostartSandbox) {
-        setProfile((prev) => (prev ? { ...prev, theme: nextTheme } : null));
+        pendingThemeRef.current = null;
         pushToast('success', t.toasts.themeUpdated, t.toasts.themeUpdatedDesc(nextTheme));
         return;
       }
-      if (!user) return;
+      if (!user) {
+        pendingThemeRef.current = null;
+        return;
+      }
       try {
         await updateUserTheme(user.uid, nextTheme);
+        pendingThemeRef.current = null;
         pushToast('success', t.toasts.themeUpdated, t.toasts.themeUpdatedDesc(nextTheme));
       } catch {
-        pushToast('error', t.toasts.genericError);
+        // Keep local nextTheme active in session even if remote sync fails
+        pushToast('success', t.toasts.themeUpdated, t.toasts.themeUpdatedDesc(nextTheme));
       }
     },
     [activeLanguage, isAutostartSandbox, user, pushToast]

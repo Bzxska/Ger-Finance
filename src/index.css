@@ -3,12 +3,13 @@
 @custom-variant dark (&:where(.dark, .dark *, .glass, .glass *));
 
 @layer base {
-  :root {
+  :root,
+  html.light {
     --font-display: 'Outfit', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
 
-    /* Clean Financial Daylight Theme (Default when .dark is absent) */
+    /* Clean Financial Daylight Theme */
     --ger-canvas: #F6F8FA;
     --ger-surface: #FFFFFF;
     --ger-recessed: #F1F5F9;
@@ -38,6 +39,7 @@
     color-scheme: light;
   }
 
+  html.dark,
   .dark {
     /* Pure Black & White Monochrome Theme matching reference photo */
     --ger-canvas: #000000;
@@ -69,6 +71,7 @@
     color-scheme: dark;
   }
 
+  html.glass,
   .glass {
     /* Frosted Glassmorphism Theme with deep luminous mesh backdrop */
     --ger-canvas: transparent;
@@ -101,6 +104,11 @@
     color-scheme: dark;
   }
 
+  html.light body {
+    background-color: var(--ger-canvas);
+    background-image: none;
+  }
+
   html.glass body {
     background-color: #060b18;
     background-image:
@@ -127,7 +135,9 @@
     cursor: pointer;
   }
 
+  html.light input[type='date']::-webkit-calendar-picker-indicator,
   input[type='date']::-webkit-calendar-picker-indicator {
+    filter: none;
     cursor: pointer;
   }
 }

@@ -212,7 +212,6 @@ export interface Translations {
     account: string;
     allAccounts: string;
     fromDate: string;
-    toDate: string;
     resetFilters: string;
     emptyTitle: string;
     noMatchTitle: string;
@@ -805,7 +804,6 @@ export const EN_DICT: Translations = {
     account: 'Account',
     allAccounts: 'All Accounts',
     fromDate: 'From Date',
-    toDate: 'To Date',
     resetFilters: 'Reset filters',
     emptyTitle: 'Your ledger is empty',
     noMatchTitle: 'No transactions match these filters',
@@ -1409,7 +1407,6 @@ export const MN_DICT: Translations = {
     account: 'Данс',
     allAccounts: 'Бүх данс',
     fromDate: 'Эхлэх огноо',
-    toDate: 'Дуусах огноо',
     resetFilters: 'Шүүлтүүр цэвэрлэх',
     emptyTitle: 'Гүйлгээний дэвтэр хоосон байна',
     noMatchTitle: 'Шүүлтүүрт тохирох гүйлгээ олдсонгүй',
