@@ -297,7 +297,6 @@ export default function App() {
             ventures={ws.ventures}
             invoices={ws.invoices}
             businessExpenses={ws.businessExpenses}
-            onSaveAccount={ws.handleSaveAccount}
             onDeleteVentureWithCleanup={ws.handleDeleteVentureWithCleanup}
             t={t}
             addToast={ws.pushToast}

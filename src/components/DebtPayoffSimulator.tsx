@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CurrencyCode, Loan } from '../types/finance';
 import { formatCurrency, formatNumberInput, parseFormattedNumber } from '../utils/finance';
 import { Translations } from '../utils/i18n';
-import { Calculator, Clock, TrendingDown, Zap } from 'lucide-react';
+import { Calculator, ChevronDown, Clock, TrendingDown, Zap } from 'lucide-react';
 
 interface DebtPayoffSimulatorProps {
   loans: Loan[];
@@ -16,6 +16,7 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
 }) => {
   const activeLoans = loans.filter((l) => l.remainingBalance > 0);
   const firstLoan = activeLoans[0];
+  const [isExpanded, setIsExpanded] = useState(false);
   const [selectedLoanId, setSelectedLoanId] = useState<string>(firstLoan?.id ?? '');
   const [extraPayment, setExtraPayment] = useState<string>(
     firstLoan?.currency === 'MNT' ? '50,000' : '150'
@@ -102,27 +103,48 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
   };
 
   return (
-    <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--ger-border)] pb-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--ger-accent)]/10 text-[var(--ger-accent)] shrink-0">
-            <Calculator className="h-4.5 w-4.5" />
+    <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] overflow-hidden">
+      <div
+        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 sm:px-6 ${
+          isExpanded ? 'border-b border-[var(--ger-border)]' : ''
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setIsExpanded((prev) => !prev)}
+          aria-expanded={isExpanded}
+          className="flex flex-1 items-center justify-between gap-3 text-left cursor-pointer group"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--ger-accent)]/10 text-[var(--ger-accent)] shrink-0">
+              <Calculator className="h-4.5 w-4.5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-[var(--ger-ink)]">
+                Debt Payoff Accelerator & Simulator
+              </h2>
+              <p className="text-xs text-[var(--ger-muted)] mt-0.5 truncate">
+                Visualize how increasing your monthly payment shortens payoff time and saves interest costs.
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-base font-semibold text-[var(--ger-ink)]">
-              Debt Payoff Accelerator & Simulator
-            </h2>
-            <p className="text-xs text-[var(--ger-muted)] mt-0.5">
-              Visualize how increasing your monthly payment shortens payoff time and saves interest costs.
-            </p>
-          </div>
-        </div>
 
-        {activeLoans.length > 1 && (
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] text-[var(--ger-muted)] group-hover:text-[var(--ger-ink)] group-hover:bg-[var(--ger-hover)] transition-colors shrink-0">
+            <ChevronDown
+              className={`h-4 w-4 transition-transform duration-200 ${
+                isExpanded ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
+          </span>
+        </button>
+
+        {isExpanded && activeLoans.length > 1 && (
           <select
             value={selectedLoan.id}
             onChange={(e) => setSelectedLoanId(e.target.value)}
-            className="rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-1.5 text-xs font-medium text-[var(--ger-ink)] focus:outline-none focus:border-[var(--ger-accent)] transition-colors"
+            aria-label="Select loan to simulate"
+            className="rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-1.5 text-xs font-medium text-[var(--ger-ink)] focus:outline-none focus:border-[var(--ger-accent)] transition-colors shrink-0"
           >
             {activeLoans.map((l) => (
               <option key={l.id} value={l.id}>
@@ -133,7 +155,9 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
         )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {isExpanded && (
+        <div className="p-5 sm:p-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Controls Column */}
         <div className="lg:col-span-4 space-y-4 lg:pr-5 lg:border-r border-[var(--ger-border)]">
           <div className="rounded-lg bg-[var(--ger-recessed)]/70 p-3.5 border border-[var(--ger-border)] space-y-2">
@@ -296,6 +320,8 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
           </div>
         </div>
       </div>
+        </div>
+      )}
     </div>
   );
 };

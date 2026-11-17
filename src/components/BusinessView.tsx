@@ -10,9 +10,7 @@ import {
 } from 'recharts';
 import {
   Account,
-  AccountType,
   BANK_COLORS,
-  BANK_OPTIONS,
   BankCode,
   BusinessCategory,
   BusinessEntryType,
@@ -33,7 +31,6 @@ import {
 } from '../services/firestoreService';
 import { businessEntriesToCSV } from '../utils/export';
 import {
-  localizeAccountType,
   localizeBankName,
   Translations,
 } from '../utils/i18n';
@@ -60,14 +57,10 @@ import {
   BarChart3,
   Briefcase,
   Building,
-  Building2,
-  Check,
-  Copy,
   DollarSign,
   Download,
   Edit2,
   ListFilter,
-  Pencil,
   Plus,
   Printer,
   Search,
@@ -83,24 +76,12 @@ interface BusinessViewProps {
   ventures: BusinessVenture[];
   invoices?: BusinessInvoice[];
   businessExpenses: BusinessExpense[];
-  onSaveAccount: (
-    data: {
-      name: string;
-      type: AccountType;
-      currency?: CurrencyCode;
-      bankName?: BankCode;
-      customBankName?: string;
-      accountNumber?: string;
-      balance: number;
-    },
-    existing?: Account | null
-  ) => Promise<void>;
   onDeleteVentureWithCleanup?: (ventureId: string, mode: VentureDeleteMode) => Promise<void>;
   t: Translations;
   addToast: (type: 'success' | 'error' | 'info', title: string, message?: string) => void;
 }
 
-type BusinessSubTab = 'overview' | 'transactions' | 'incomes' | 'expenses' | 'ventures' | 'banks';
+type BusinessSubTab = 'overview' | 'transactions' | 'incomes' | 'expenses' | 'ventures';
 
 const INCOME_CATEGORIES: { value: BusinessCategory; labelEn: string; labelMn: string }[] = [
   { value: 'sales', labelEn: 'Product Sales', labelMn: 'Бүтээгдэхүүний борлуулалт' },
@@ -132,7 +113,6 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
   ventures,
   invoices = [],
   businessExpenses,
-  onSaveAccount,
   onDeleteVentureWithCleanup,
   t,
   addToast,
@@ -178,18 +158,6 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
   const [entryCategory, setEntryCategory] = useState<BusinessCategory>('sales');
   const [entryDate, setEntryDate] = useState(new Date().toISOString().slice(0, 10));
   const [entryNotes, setEntryNotes] = useState('');
-
-  // Mongolian Bank Account & Number modal state
-  const [bankModalOpen, setBankModalOpen] = useState(false);
-  const [editingBankAccount, setEditingBankAccount] = useState<Account | null>(null);
-  const [bankAccName, setBankAccName] = useState('');
-  const [bankAccType, setBankAccType] = useState<AccountType>('checking');
-  const [bankAccCurrency, setBankAccCurrency] = useState<CurrencyCode>(profile.currency);
-  const [bankAccCode, setBankAccCode] = useState<BankCode>('khan');
-  const [bankAccCustomName, setBankAccCustomName] = useState('');
-  const [bankAccNumber, setBankAccNumber] = useState('');
-  const [bankAccBalance, setBankAccBalance] = useState('0');
-  const [copiedAccountId, setCopiedAccountId] = useState<string | null>(null);
 
   const [pendingDeleteVenture, setPendingDeleteVenture] = useState<BusinessVenture | null>(null);
   const [deletingVentureBusy, setDeletingVentureBusy] = useState(false);
@@ -631,74 +599,6 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
     }
   };
 
-  const openNewBankAccountModal = () => {
-    setEditingBankAccount(null);
-    setBankAccName('');
-    setBankAccType('checking');
-    setBankAccCurrency(profile.currency);
-    setBankAccCode('khan');
-    setBankAccCustomName('');
-    setBankAccNumber('');
-    setBankAccBalance('0');
-    setBankModalOpen(true);
-  };
-
-  const openEditBankAccountModal = (acc: Account) => {
-    setEditingBankAccount(acc);
-    setBankAccName(acc.name);
-    setBankAccType(acc.type);
-    setBankAccCurrency(acc.currency ?? profile.currency);
-    setBankAccCode(acc.bankName && acc.bankName !== 'none' ? acc.bankName : 'khan');
-    setBankAccCustomName(acc.customBankName ?? '');
-    setBankAccNumber(acc.accountNumber ?? '');
-    setBankAccBalance(formatNumberInput(acc.balance, { allowNegative: true }));
-    setBankModalOpen(true);
-  };
-
-  const handleSaveBankAccount = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!bankAccName.trim()) return;
-    const parsedBal = parseFormattedNumber(bankAccBalance);
-    setProcessing(true);
-    try {
-      await onSaveAccount(
-        {
-          name: bankAccName.trim(),
-          type: bankAccType,
-          currency: bankAccCurrency,
-          bankName: bankAccCode,
-          customBankName: bankAccCode === 'other' ? bankAccCustomName.trim() : '',
-          accountNumber: bankAccNumber.trim(),
-          balance: Number.isFinite(parsedBal) ? parsedBal : 0,
-        },
-        editingBankAccount
-      );
-      setBankModalOpen(false);
-      setEditingBankAccount(null);
-    } catch {
-      addToast('error', t.toasts.genericError);
-    } finally {
-      setProcessing(false);
-    }
-  };
-
-  const handleCopyAccountNumber = async (accountId: string, accountNumber: string) => {
-    const clean = accountNumber.trim();
-    if (!clean) return;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(clean);
-      }
-      setCopiedAccountId(accountId);
-      addToast('info', t.accounts.accountNumberCopied, clean);
-      window.setTimeout(() => {
-        setCopiedAccountId((prev) => (prev === accountId ? null : prev));
-      }, 1800);
-    } catch {
-      setCopiedAccountId(accountId);
-    }
-  };
-
   const renderAccountBadge = (accountId?: string) => {
     if (!accountId) return null;
     const acc = accountMap.get(accountId);
@@ -724,150 +624,6 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
       </span>
     );
   };
-
-  const renderBankDirectorySection = () => (
-    <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <Building2 className="h-4 w-4 text-[var(--ger-accent)] shrink-0" aria-hidden="true" />
-          <div>
-            <h2 className="text-base font-semibold text-[var(--ger-ink)]">
-              {t.accounts.bankDirectoryTitle}
-            </h2>
-            <p className="mt-0.5 text-xs text-[var(--ger-muted)]">
-              {t.accounts.bankDirectoryCount(activeAccounts.length)}
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={openNewBankAccountModal}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-1.5 text-xs font-medium text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{t.accounts.addBankAccountBtn}</span>
-        </button>
-      </div>
-
-      {/* Mongolian Bank Chips Reference */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        {BANK_OPTIONS.map((bank) => (
-          <span
-            key={bank.code}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--ger-border)] bg-[var(--ger-recessed)]/60 px-2 py-1 text-[11px] text-[var(--ger-muted)]"
-          >
-            <span
-              className="h-2 w-2 rounded-xs shrink-0"
-              style={{ backgroundColor: bank.color }}
-              aria-hidden="true"
-            />
-            <span>{isMn ? bank.nameMn : bank.nameEn}</span>
-          </span>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {activeAccounts.map((acc) => {
-          const bankCode: BankCode = acc.bankName ?? 'none';
-          const bankLabel = localizeBankName(bankCode, profile.language, acc.customBankName);
-          const bankDotColor = BANK_COLORS[bankCode] ?? BANK_COLORS.none;
-          const hasNum = Boolean(acc.accountNumber?.trim());
-          const isCopied = copiedAccountId === acc.id;
-          const accCur = acc.currency ?? profile.currency;
-
-          return (
-            <div
-              key={acc.id}
-              className="flex flex-col justify-between gap-2.5 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)]/50 px-3.5 py-3"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="h-2.5 w-2.5 rounded-xs shrink-0"
-                      style={{ backgroundColor: bankDotColor }}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate text-xs font-semibold text-[var(--ger-ink)]">
-                      {bankLabel || t.accounts.noBankOption}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 truncate text-xs text-[var(--ger-muted)]">
-                    {acc.name} · {localizeAccountType(acc.type, profile.language)} ·{' '}
-                    <span className="font-num tabular-nums text-[var(--ger-ink-secondary)]">
-                      {formatCurrency(acc.balance, accCur)}
-                    </span>
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => openEditBankAccountModal(acc)}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors shrink-0 cursor-pointer"
-                >
-                  <Pencil className="h-3 w-3" aria-hidden="true" />
-                  <span>{tAllEditLabel}</span>
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 border-t border-[var(--ger-border)]/70 pt-2">
-                {hasNum ? (
-                  <>
-                    <span className="font-mono text-xs font-medium tracking-wide text-[var(--ger-ink)] select-all">
-                      {acc.accountNumber}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCopyAccountNumber(acc.id, acc.accountNumber ?? '')
-                      }
-                      aria-label={t.accounts.copyAccountNumber}
-                      title={t.accounts.copyAccountNumber}
-                      className="inline-flex items-center gap-1 rounded-md border border-[var(--ger-border)] bg-[var(--ger-surface)] px-2 py-1 text-[11px] font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors shrink-0 cursor-pointer"
-                    >
-                      {isCopied ? (
-                        <Check
-                          className="h-3 w-3 text-[var(--ger-positive)]"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <Copy className="h-3 w-3" aria-hidden="true" />
-                      )}
-                      <span>
-                        {isCopied
-                          ? isMn
-                            ? 'Хуулсан'
-                            : 'Copied'
-                          : isMn
-                            ? 'Хуулах'
-                            : 'Copy'}
-                      </span>
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <span className="text-[11px] text-[var(--ger-subtle)]">
-                      {t.accounts.noAccountNumberSet}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => openEditBankAccountModal(acc)}
-                      className="text-[11px] font-medium text-[var(--ger-accent)] hover:text-[var(--ger-accent-hover)] transition-colors shrink-0 cursor-pointer"
-                    >
-                      {t.accounts.setBankAndNumberBtn}
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-
-  const tAllEditLabel = t.transactions.editBtn;
 
   const activeCategoryOptions =
     entryType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
@@ -1090,17 +846,6 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
           }`}
         >
           {t.business.tabVentures} ({formatNumber(ventures.length)})
-        </button>
-
-        <button
-          onClick={() => setActiveSubTab('banks')}
-          className={`pb-3 text-sm font-medium transition-colors border-b-2 -mb-px whitespace-nowrap shrink-0 cursor-pointer ${
-            activeSubTab === 'banks'
-              ? 'border-[var(--ger-ink)] text-[var(--ger-ink)]'
-              : 'border-transparent text-[var(--ger-muted)] hover:text-[var(--ger-ink)]'
-          }`}
-        >
-          {t.accounts.bankDirectoryTitle} ({formatNumber(activeAccounts.length)})
         </button>
       </div>
 
@@ -1654,9 +1399,6 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
               </div>
             )}
           </div>
-
-          {/* Row 4: Mongolian Bank Accounts & Numbers Directory */}
-          {renderBankDirectorySection()}
         </div>
       )}
 
@@ -2181,13 +1923,6 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
         </div>
       )}
 
-      {/* TAB 6: MONGOLIAN BANK ACCOUNTS & NUMBERS */}
-      {activeSubTab === 'banks' && (
-        <div className="no-print space-y-4">
-          {renderBankDirectorySection()}
-        </div>
-      )}
-
       {/* Venture Modal */}
       {isVentureModalOpen && (
         <div className="fixed inset-0 z-50 bg-[var(--ger-overlay)] flex items-center justify-center p-4 backdrop-blur-xs">
@@ -2558,164 +2293,6 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                           ? 'Орлого хадгалах'
                           : 'Save Business Income'
                         : t.business.saveExpenseBtn}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Mongolian Bank Account & Number Modal */}
-      {bankModalOpen && (
-        <div className="fixed inset-0 z-50 bg-[var(--ger-overlay)] flex items-center justify-center p-4 backdrop-blur-xs">
-          <div className="rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] w-full max-w-lg p-6 space-y-6 shadow-xl">
-            <h2 className="text-xl font-semibold text-[var(--ger-ink)]">
-              {editingBankAccount
-                ? t.accounts.bankAccountModalEditTitle
-                : t.accounts.bankAccountModalCreateTitle}
-            </h2>
-            <form onSubmit={handleSaveBankAccount} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
-                  {t.accounts.bankLabel}
-                </label>
-                <select
-                  value={bankAccCode}
-                  onChange={(e) => setBankAccCode(e.target.value as BankCode)}
-                  className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
-                >
-                  {BANK_OPTIONS.map((b) => (
-                    <option key={b.code} value={b.code}>
-                      {isMn ? b.nameMn : b.nameEn}
-                    </option>
-                  ))}
-                  <option value="other">{t.accounts.customBankOption}</option>
-                  <option value="none">{t.accounts.noBankOption}</option>
-                </select>
-              </div>
-
-              {bankAccCode === 'other' && (
-                <div>
-                  <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
-                    {t.accounts.customBankLabel}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={bankAccCustomName}
-                    onChange={(e) => setBankAccCustomName(e.target.value)}
-                    placeholder={t.accounts.customBankPlaceholder}
-                    className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
-                  />
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
-                    {t.accounts.accountNameLabel}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={bankAccName}
-                    onChange={(e) => setBankAccName(e.target.value)}
-                    placeholder={t.accounts.accountNamePlaceholder}
-                    className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
-                    {t.accounts.accountNumberLabel}
-                  </label>
-                  <input
-                    type="text"
-                    value={bankAccNumber}
-                    onChange={(e) => setBankAccNumber(e.target.value)}
-                    placeholder={t.accounts.accountNumberPlaceholder}
-                    className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm font-mono focus:outline-none focus:border-[var(--ger-accent)]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
-                    {t.accounts.accountTypeLabel}
-                  </label>
-                  <select
-                    value={bankAccType}
-                    onChange={(e) => setBankAccType(e.target.value as AccountType)}
-                    className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
-                  >
-                    {(
-                      ['checking', 'savings', 'credit', 'cash', 'investment'] as AccountType[]
-                    ).map((tKey) => (
-                      <option key={tKey} value={tKey}>
-                        {localizeAccountType(tKey, profile.language)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
-                    {t.accounts.accountCurrencyLabel}
-                  </label>
-                  <select
-                    value={bankAccCurrency}
-                    onChange={(e) => setBankAccCurrency(e.target.value as CurrencyCode)}
-                    className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
-                  >
-                    {CURRENCIES.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.code} ({c.symbol})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
-                    {editingBankAccount
-                      ? t.accounts.currentBalanceLabel(bankAccCurrency)
-                      : t.accounts.startingBalanceLabel(bankAccCurrency)}
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={bankAccBalance}
-                    onChange={(e) =>
-                      setBankAccBalance(
-                        formatNumberInput(e.target.value, {
-                          allowNegative: Boolean(editingBankAccount),
-                        })
-                      )
-                    }
-                    placeholder="0"
-                    className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm font-num tabular-nums focus:outline-none focus:border-[var(--ger-accent)]"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-[var(--ger-border)]">
-                <button
-                  type="button"
-                  onClick={() => setBankModalOpen(false)}
-                  className="rounded-lg px-4 py-2 border border-[var(--ger-border)] text-[var(--ger-ink-secondary)] text-sm hover:bg-[var(--ger-hover)] cursor-pointer"
-                >
-                  {isMn ? 'Болих' : 'Cancel'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={processing}
-                  className="rounded-lg px-4 py-2 bg-[var(--ger-btn-bg)] text-[var(--ger-btn-text)] text-sm font-semibold hover:bg-[var(--ger-btn-hover)] disabled:opacity-50 cursor-pointer"
-                >
-                  {processing
-                    ? isMn
-                      ? 'Хадгалж байна...'
-                      : 'Saving...'
-                    : editingBankAccount
-                      ? t.txModal.saveChanges
-                      : t.accounts.createAccountBtn}
                 </button>
               </div>
             </form>
