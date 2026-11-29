@@ -22,6 +22,7 @@ import {
 } from '../utils/finance';
 import { getTranslations, localizeBankName, localizeCategoryName } from '../utils/i18n';
 import { ValidationErrors, validateTransactionInput } from '../utils/validation';
+import { DatePicker } from './DatePicker';
 
 interface TransactionModalProps {
   open: boolean;
@@ -231,6 +232,8 @@ export function TransactionModal({
         toAccountId: resolvedDestId,
         recurringId: editingTx?.recurringId ?? prefillTx?.recurringId ?? '',
         loanId: editingTx?.loanId ?? prefillTx?.loanId ?? '',
+        goalId: editingTx?.goalId ?? prefillTx?.goalId ?? '',
+        businessEntryId: editingTx?.businessEntryId ?? prefillTx?.businessEntryId ?? '',
         date: normalizedDate,
         merchant: merchant.trim(),
         notes: notes.trim(),
@@ -332,14 +335,13 @@ export function TransactionModal({
               >
                 {t.txModal.dateLabel}
               </label>
-              <input
+              <DatePicker
                 id="tx-date"
-                type="date"
                 value={date}
-                onChange={(e) =>
-                  setDate(e.target.value ? normalizeISODateToMonthDays(e.target.value) : '')
+                onChange={(nextIso) =>
+                  setDate(nextIso ? normalizeISODateToMonthDays(nextIso) : '')
                 }
-                className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] font-num tabular-nums focus:border-[var(--ger-accent)] focus:outline-none"
+                language={language}
               />
               {date ? (
                 (() => {

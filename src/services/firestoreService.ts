@@ -36,6 +36,7 @@ import {
   LoanType,
   RecurringFrequency,
   RecurringGroup,
+  RecurringKind,
   RecurringSubtype,
   Subscription,
   SubscriptionInput,
@@ -54,9 +55,14 @@ import {
 import {
   clampPaydayDay,
   computeDeleteBalanceDeltas,
+  computeLoanDueStatus,
+  computeSubscriptionStatus,
   computeTransactionBalanceDeltas,
   convertCurrency,
+  getEffectiveGoalCurrentAmount,
   getTodayISO,
+  isLoanAutoPayEnabled,
+  parseISODateLocal,
   resolveExchangeRates,
 } from '../utils/finance';
 
@@ -136,7 +142,7 @@ const VALID_BANK_SET = new Set<BankCode>([
   'mbank',
   ...BANK_OPTIONS.map((b) => b.code),
 ]);
-const VALID_REC_GROUPS = new Set<RecurringGroup>(['subscriptions', 'memberships', 'housing_utilities']);
+const VALID_REC_GROUPS = new Set<RecurringGroup>(['income', 'subscriptions', 'memberships', 'housing_utilities']);
 const VALID_REC_FREQS = new Set<RecurringFrequency>(['monthly', 'weekly']);
 const VALID_REC_SUBTYPES = new Set<RecurringSubtype>([
   'general',
@@ -147,6 +153,11 @@ const VALID_REC_SUBTYPES = new Set<RecurringSubtype>([
   'phone',
   'fitness',
   'software',
+  'salary',
+  'business',
+  'freelance',
+  'rental',
+  'allowance',
 ]);
 const VALID_GOAL_CATS = new Set<GoalCategory>(['emergency', 'housing', 'travel', 'education', 'general']);
 const VALID_LOAN_TYPES = new Set<LoanType>(['mortgage', 'auto', 'personal', 'installment']);
@@ -383,6 +394,8 @@ export function subscribeUserWorkspace(
             toAccountId: d.toAccountId ?? '',
             recurringId: typeof d.recurringId === 'string' ? d.recurringId : '',
             loanId: typeof d.loanId === 'string' ? d.loanId : '',
+            goalId: typeof d.goalId === 'string' ? d.goalId : '',
+            businessEntryId: typeof d.businessEntryId === 'string' ? d.businessEntryId : '',
             date: d.date,
             merchant: d.merchant,
             notes: d.notes ?? '',
@@ -437,9 +450,14 @@ export function subscribeUserWorkspace(
       (snap) => {
         const items: Subscription[] = snap.docs.map((docSnap) => {
           const d = docSnap.data();
-          const group: RecurringGroup = VALID_REC_GROUPS.has(d.group as RecurringGroup)
-            ? (d.group as RecurringGroup)
-            : 'subscriptions';
+          const kind: RecurringKind =
+            d.kind === 'income' || d.group === 'income' ? 'income' : 'expense';
+          const group: RecurringGroup =
+            kind === 'income'
+              ? 'income'
+              : VALID_REC_GROUPS.has(d.group as RecurringGroup)
+                ? (d.group as RecurringGroup)
+                : 'subscriptions';
           const frequency: RecurringFrequency = VALID_REC_FREQS.has(d.frequency as RecurringFrequency)
             ? (d.frequency as RecurringFrequency)
             : 'monthly';
@@ -449,12 +467,21 @@ export function subscribeUserWorkspace(
           const rawWeekday = Number(d.billingDayOfWeek ?? 1);
           const billingDayOfWeek =
             Number.isInteger(rawWeekday) && rawWeekday >= 1 && rawWeekday <= 7 ? rawWeekday : 1;
+          const rawTotalMonths = Number(d.totalMonths ?? 0);
+          const totalMonths =
+            frequency === 'weekly'
+              ? 0
+              : Number.isInteger(rawTotalMonths) && rawTotalMonths >= 1 && rawTotalMonths <= 120
+                ? rawTotalMonths
+                : 0;
+          const autoPay = d.autoPay !== false;
           const rawCur = d.currency as CurrencyCode;
 
           return {
             id: docSnap.id,
             uid: d.uid,
             name: d.name,
+            kind,
             group,
             frequency,
             subtype,
@@ -463,6 +490,8 @@ export function subscribeUserWorkspace(
             billingDay: Number(d.billingDay ?? 1),
             billingDayOfWeek,
             remindDaysBefore: Number(d.remindDaysBefore ?? 3),
+            totalMonths,
+            autoPay,
             categoryId: d.categoryId ?? '',
             accountId: d.accountId ?? '',
             active: Boolean(d.active),
@@ -502,6 +531,7 @@ export function subscribeUserWorkspace(
             currency: VALID_CURRENCY_SET.has(rawCur) ? rawCur : 'USD',
             targetDate: typeof d.targetDate === 'string' ? d.targetDate : '',
             linkedAccountId: typeof d.linkedAccountId === 'string' ? d.linkedAccountId : '',
+            syncWithAccount: Boolean(d.syncWithAccount),
             notes: typeof d.notes === 'string' ? d.notes : '',
             createdAtMs: toMillis(d.createdAt),
             updatedAtMs: toMillis(d.updatedAt),
@@ -540,6 +570,7 @@ export function subscribeUserWorkspace(
             dueDay: Number(d.dueDay ?? 1),
             currency: VALID_CURRENCY_SET.has(rawCur) ? rawCur : 'USD',
             linkedAccountId: typeof d.linkedAccountId === 'string' ? d.linkedAccountId : '',
+            autoPay: d.autoPay === true,
             notes: typeof d.notes === 'string' ? d.notes : '',
             createdAtMs: toMillis(d.createdAt),
             updatedAtMs: toMillis(d.updatedAt),
@@ -663,6 +694,7 @@ export function subscribeUserWorkspace(
             category,
             date: typeof d.date === 'string' ? d.date : '',
             taxDeductible: Boolean(d.taxDeductible),
+            mirrorToLedger: Boolean(d.mirrorToLedger),
             notes: typeof d.notes === 'string' ? d.notes : '',
             createdAtMs: toMillis(d.createdAt),
             updatedAtMs: toMillis(d.updatedAt),
@@ -762,7 +794,8 @@ export async function saveTransactionAtomic(
   uid: string,
   input: TransactionInput,
   existingTx?: Transaction | null,
-  existingCategories: Category[] = []
+  existingCategories: Category[] = [],
+  syncedGoalIds: string[] = []
 ): Promise<string> {
   const txId = existingTx ? existingTx.id : generateSafeId('tx');
   const txPath = `users/${uid}/transactions/${txId}`;
@@ -798,6 +831,16 @@ export async function saveTransactionAtomic(
     }
   }
 
+  const oldLoanId = (existingTx?.loanId ?? '').trim();
+  const newLoanId = (input.type === 'expense' ? (input.loanId ?? existingTx?.loanId ?? '') : '').trim();
+  const touchedLoanIds = Array.from(new Set([oldLoanId, newLoanId].filter(Boolean)));
+
+  const oldGoalId = (existingTx?.goalId ?? '').trim();
+  const newGoalId = (input.type !== 'income' ? (input.goalId ?? existingTx?.goalId ?? '') : '').trim();
+  const allGoalIds = Array.from(new Set([oldGoalId, newGoalId, ...syncedGoalIds].filter(Boolean)));
+
+  const linkedBizId = (input.businessEntryId ?? existingTx?.businessEntryId ?? '').trim();
+
   try {
     await runTransaction(db, async (trx) => {
       const touchedAccountIds = Array.from(
@@ -812,9 +855,12 @@ export async function saveTransactionAtomic(
       );
 
       // All reads first per Firestore transaction requirements
-      const [userSnap, ...accountSnaps] = await Promise.all([
+      const [userSnap, accountSnaps, loanSnaps, goalSnaps, bizSnap] = await Promise.all([
         trx.get(doc(db, 'users', uid)),
-        ...touchedAccountIds.map((accId) => trx.get(doc(db, 'users', uid, 'accounts', accId))),
+        Promise.all(touchedAccountIds.map((accId) => trx.get(doc(db, 'users', uid, 'accounts', accId)))),
+        Promise.all(touchedLoanIds.map((lId) => trx.get(doc(db, 'users', uid, 'loans', lId)))),
+        Promise.all(allGoalIds.map((gId) => trx.get(doc(db, 'users', uid, 'goals', gId)))),
+        linkedBizId ? trx.get(doc(db, 'users', uid, 'businessExpenses', linkedBizId)) : Promise.resolve(null),
       ]);
 
       const userData = userSnap.exists() ? userSnap.data() : {};
@@ -824,6 +870,7 @@ export async function saveTransactionAtomic(
       const rates = resolveExchangeRates(userData?.exchangeRates);
 
       const accountCurrencyMap: Record<string, CurrencyCode> = {};
+      const updatedAccountsMap: Record<string, { balance: number; currency: CurrencyCode }> = {};
       for (let i = 0; i < touchedAccountIds.length; i++) {
         const accSnap = accountSnaps[i];
         const accId = touchedAccountIds[i];
@@ -836,6 +883,7 @@ export async function saveTransactionAtomic(
 
       const resolvedTxCurrency: CurrencyCode =
         input.currency ?? accountCurrencyMap[input.accountId] ?? profileCur;
+      const roundedNewAmt = Math.round(input.amount * 10000) / 10000;
 
       const deltas = computeTransactionBalanceDeltas(
         { ...input, currency: resolvedTxCurrency },
@@ -852,10 +900,136 @@ export async function saveTransactionAtomic(
         const currentBalance = Number(accSnap.data().balance ?? 0);
         const delta = deltas[accId] ?? 0;
         const nextBalance = Math.round((currentBalance + delta) * 10000) / 10000;
+        updatedAccountsMap[accId] = {
+          balance: nextBalance,
+          currency: accountCurrencyMap[accId] ?? profileCur,
+        };
         trx.update(accSnap.ref, {
           balance: nextBalance,
           updatedAt: serverTimestamp(),
         });
+      }
+
+      // Update linked loans (reverse old payment if any, apply new payment if any)
+      if (touchedLoanIds.length > 0) {
+        const loanDeltas: Record<string, number> = {};
+        for (let i = 0; i < touchedLoanIds.length; i++) {
+          const lId = touchedLoanIds[i];
+          const lSnap = loanSnaps[i];
+          if (!lId || !lSnap || !lSnap.exists()) continue;
+          const lData = lSnap.data();
+          const loanCur: CurrencyCode = VALID_CURRENCY_SET.has(lData.currency)
+            ? lData.currency
+            : profileCur;
+          let delta = 0;
+          if (existingTx && oldLoanId === lId && existingTx.type === 'expense') {
+            const oldTxCur: CurrencyCode =
+              existingTx.currency ?? accountCurrencyMap[existingTx.accountId] ?? profileCur;
+            delta += convertCurrency(existingTx.amount, oldTxCur, loanCur, rates);
+          }
+          if (newLoanId === lId && input.type === 'expense') {
+            delta -= convertCurrency(roundedNewAmt, resolvedTxCurrency, loanCur, rates);
+          }
+          loanDeltas[lId] = delta;
+        }
+        for (let i = 0; i < touchedLoanIds.length; i++) {
+          const lId = touchedLoanIds[i];
+          const lSnap = loanSnaps[i];
+          if (!lId || !lSnap || !lSnap.exists()) continue;
+          const delta = loanDeltas[lId] ?? 0;
+          if (Math.abs(delta) < 0.00001) continue;
+          const curRemaining = Number(lSnap.data().remainingBalance ?? 0);
+          const nextRemaining = Math.max(0, Math.round((curRemaining + delta) * 10000) / 10000);
+          trx.update(lSnap.ref, {
+            remainingBalance: nextRemaining,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      // Update goals: synced goals reflect touched accounts; non-synced goalId reflects contribution edits
+      for (let i = 0; i < allGoalIds.length; i++) {
+        const gId = allGoalIds[i];
+        const gSnap = goalSnaps[i];
+        if (!gId || !gSnap || !gSnap.exists()) continue;
+        const gData = gSnap.data();
+        const goalCur: CurrencyCode = VALID_CURRENCY_SET.has(gData.currency)
+          ? gData.currency
+          : profileCur;
+        const linkedAccId = typeof gData.linkedAccountId === 'string' ? gData.linkedAccountId : '';
+
+        if (gData.syncWithAccount && linkedAccId && updatedAccountsMap[linkedAccId]) {
+          const accInfo = updatedAccountsMap[linkedAccId];
+          const nextSynced = getEffectiveGoalCurrentAmount(
+            {
+              currentAmount: Number(gData.currentAmount ?? 0),
+              currency: goalCur,
+              linkedAccountId: linkedAccId,
+              syncWithAccount: true,
+            },
+            [
+              {
+                id: linkedAccId,
+                uid,
+                name: '',
+                type: 'checking',
+                currency: accInfo.currency,
+                balance: accInfo.balance,
+                archived: false,
+              },
+            ],
+            rates,
+            profileCur
+          );
+          trx.update(gSnap.ref, {
+            currentAmount: nextSynced,
+            updatedAt: serverTimestamp(),
+          });
+          continue;
+        }
+
+        let goalDelta = 0;
+        if (existingTx && oldGoalId === gId && existingTx.type !== 'income') {
+          const oldTxCur: CurrencyCode =
+            existingTx.currency ?? accountCurrencyMap[existingTx.accountId] ?? profileCur;
+          goalDelta -= convertCurrency(existingTx.amount, oldTxCur, goalCur, rates);
+        }
+        if (newGoalId === gId && input.type !== 'income') {
+          goalDelta += convertCurrency(roundedNewAmt, resolvedTxCurrency, goalCur, rates);
+        }
+        if (Math.abs(goalDelta) >= 0.00001) {
+          const curAmt = Number(gData.currentAmount ?? 0);
+          const nextAmt = Math.max(0, Math.round((curAmt + goalDelta) * 10000) / 10000);
+          trx.update(gSnap.ref, {
+            currentAmount: nextAmt,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      // Reverse-sync or unlink linked business entry if edited in Transactions
+      let finalBizEntryId = linkedBizId;
+      if (linkedBizId && bizSnap && bizSnap.exists()) {
+        if (input.type === 'transfer') {
+          finalBizEntryId = '';
+          trx.update(bizSnap.ref, {
+            mirrorToLedger: false,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          trx.update(bizSnap.ref, {
+            type: input.type === 'income' ? 'income' : 'expense',
+            accountId: input.accountId,
+            name: (input.merchant.trim() || 'Business Entry').slice(0, 80),
+            amount: roundedNewAmt,
+            currency: resolvedTxCurrency,
+            date: input.date,
+            notes: input.notes.trim().slice(0, 300),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } else {
+        finalBizEntryId = '';
       }
 
       if (newCategorySpec) {
@@ -875,13 +1049,15 @@ export async function saveTransactionAtomic(
       const payload = {
         uid,
         type: input.type,
-        amount: Math.round(input.amount * 10000) / 10000,
+        amount: roundedNewAmt,
         currency: resolvedTxCurrency,
         categoryId: resolvedCategoryId,
         accountId: input.accountId,
         toAccountId: input.type === 'transfer' ? input.toAccountId : '',
         recurringId: input.recurringId ?? existingTx?.recurringId ?? '',
-        loanId: input.loanId ?? existingTx?.loanId ?? '',
+        loanId: input.type === 'expense' ? newLoanId : '',
+        goalId: input.type !== 'income' ? newGoalId : '',
+        businessEntryId: finalBizEntryId,
         date: input.date,
         merchant: input.merchant.trim().slice(0, 100),
         notes: input.notes.trim().slice(0, 500),
@@ -904,8 +1080,16 @@ export async function saveTransactionAtomic(
   }
 }
 
-export async function deleteTransactionAtomic(uid: string, existingTx: Transaction): Promise<void> {
+export async function deleteTransactionAtomic(
+  uid: string,
+  existingTx: Transaction,
+  syncedGoalIds: string[] = []
+): Promise<void> {
   const txPath = `users/${uid}/transactions/${existingTx.id}`;
+  const linkedLoanId = (existingTx.loanId ?? '').trim();
+  const linkedGoalId = (existingTx.goalId ?? '').trim();
+  const linkedBizId = (existingTx.businessEntryId ?? '').trim();
+  const allGoalIds = Array.from(new Set([linkedGoalId, ...syncedGoalIds].filter(Boolean)));
 
   try {
     await runTransaction(db, async (trx) => {
@@ -918,9 +1102,12 @@ export async function deleteTransactionAtomic(uid: string, existingTx: Transacti
         )
       );
 
-      const [userSnap, ...accountSnaps] = await Promise.all([
+      const [userSnap, accountSnaps, loanSnap, goalSnaps, bizSnap] = await Promise.all([
         trx.get(doc(db, 'users', uid)),
-        ...touchedAccountIds.map((accId) => trx.get(doc(db, 'users', uid, 'accounts', accId))),
+        Promise.all(touchedAccountIds.map((accId) => trx.get(doc(db, 'users', uid, 'accounts', accId)))),
+        linkedLoanId ? trx.get(doc(db, 'users', uid, 'loans', linkedLoanId)) : Promise.resolve(null),
+        Promise.all(allGoalIds.map((gId) => trx.get(doc(db, 'users', uid, 'goals', gId)))),
+        linkedBizId ? trx.get(doc(db, 'users', uid, 'businessExpenses', linkedBizId)) : Promise.resolve(null),
       ]);
 
       const userData = userSnap.exists() ? userSnap.data() : {};
@@ -930,6 +1117,7 @@ export async function deleteTransactionAtomic(uid: string, existingTx: Transacti
       const rates = resolveExchangeRates(userData?.exchangeRates);
 
       const accountCurrencyMap: Record<string, CurrencyCode> = {};
+      const updatedAccountsMap: Record<string, { balance: number; currency: CurrencyCode }> = {};
       for (let i = 0; i < touchedAccountIds.length; i++) {
         const accSnap = accountSnaps[i];
         const accId = touchedAccountIds[i];
@@ -954,8 +1142,88 @@ export async function deleteTransactionAtomic(uid: string, existingTx: Transacti
         const currentBalance = Number(accSnap.data().balance ?? 0);
         const delta = deltas[accId] ?? 0;
         const nextBalance = Math.round((currentBalance + delta) * 10000) / 10000;
+        updatedAccountsMap[accId] = {
+          balance: nextBalance,
+          currency: accountCurrencyMap[accId] ?? profileCur,
+        };
         trx.update(accSnap.ref, {
           balance: nextBalance,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const oldTxCur: CurrencyCode =
+        existingTx.currency ?? accountCurrencyMap[existingTx.accountId] ?? profileCur;
+
+      if (linkedLoanId && loanSnap && loanSnap.exists() && existingTx.type === 'expense') {
+        const lData = loanSnap.data();
+        const loanCur: CurrencyCode = VALID_CURRENCY_SET.has(lData.currency)
+          ? lData.currency
+          : profileCur;
+        const restored = convertCurrency(existingTx.amount, oldTxCur, loanCur, rates);
+        const nextRemaining = Math.max(
+          0,
+          Math.round((Number(lData.remainingBalance ?? 0) + restored) * 10000) / 10000
+        );
+        trx.update(loanSnap.ref, {
+          remainingBalance: nextRemaining,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      for (let i = 0; i < allGoalIds.length; i++) {
+        const gId = allGoalIds[i];
+        const gSnap = goalSnaps[i];
+        if (!gId || !gSnap || !gSnap.exists()) continue;
+        const gData = gSnap.data();
+        const goalCur: CurrencyCode = VALID_CURRENCY_SET.has(gData.currency)
+          ? gData.currency
+          : profileCur;
+        const linkedAccId = typeof gData.linkedAccountId === 'string' ? gData.linkedAccountId : '';
+
+        if (gData.syncWithAccount && linkedAccId && updatedAccountsMap[linkedAccId]) {
+          const accInfo = updatedAccountsMap[linkedAccId];
+          const nextSynced = getEffectiveGoalCurrentAmount(
+            {
+              currentAmount: Number(gData.currentAmount ?? 0),
+              currency: goalCur,
+              linkedAccountId: linkedAccId,
+              syncWithAccount: true,
+            },
+            [
+              {
+                id: linkedAccId,
+                uid,
+                name: '',
+                type: 'checking',
+                currency: accInfo.currency,
+                balance: accInfo.balance,
+                archived: false,
+              },
+            ],
+            rates,
+            profileCur
+          );
+          trx.update(gSnap.ref, {
+            currentAmount: nextSynced,
+            updatedAt: serverTimestamp(),
+          });
+        } else if (linkedGoalId === gId && existingTx.type !== 'income') {
+          const reverted = convertCurrency(existingTx.amount, oldTxCur, goalCur, rates);
+          const nextAmt = Math.max(
+            0,
+            Math.round((Number(gData.currentAmount ?? 0) - reverted) * 10000) / 10000
+          );
+          trx.update(gSnap.ref, {
+            currentAmount: nextAmt,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      if (linkedBizId && bizSnap && bizSnap.exists()) {
+        trx.update(bizSnap.ref, {
+          mirrorToLedger: false,
           updatedAt: serverTimestamp(),
         });
       }
@@ -1183,14 +1451,16 @@ export async function deleteCategoryWithReassign(
 
 export async function importTransactionsBatchAtomic(
   uid: string,
-  inputs: TransactionInput[]
+  inputs: TransactionInput[],
+  syncedGoalIds: string[] = []
 ): Promise<number> {
   const path = `users/${uid}/transactions`;
   if (inputs.length === 0) return 0;
 
   try {
-    const CHUNK = 250;
+    const CHUNK = 200;
     let importedCount = 0;
+    const cleanSyncedGoalIds = Array.from(new Set(syncedGoalIds.filter(Boolean)));
 
     for (let i = 0; i < inputs.length; i += CHUNK) {
       const chunk = inputs.slice(i, i + CHUNK);
@@ -1205,10 +1475,19 @@ export async function importTransactionsBatchAtomic(
               .filter(Boolean)
           )
         );
+        const touchedLoanIds = Array.from(
+          new Set(
+            chunk
+              .map((inp) => (inp.type === 'expense' ? (inp.loanId ?? '').trim() : ''))
+              .filter(Boolean)
+          )
+        );
 
-        const [userSnap, ...accountSnaps] = await Promise.all([
+        const [userSnap, accountSnaps, loanSnaps, goalSnaps] = await Promise.all([
           trx.get(doc(db, 'users', uid)),
-          ...touchedAccountIds.map((accId) => trx.get(doc(db, 'users', uid, 'accounts', accId))),
+          Promise.all(touchedAccountIds.map((accId) => trx.get(doc(db, 'users', uid, 'accounts', accId)))),
+          Promise.all(touchedLoanIds.map((lId) => trx.get(doc(db, 'users', uid, 'loans', lId)))),
+          Promise.all(cleanSyncedGoalIds.map((gId) => trx.get(doc(db, 'users', uid, 'goals', gId)))),
         ]);
 
         const userData = userSnap.exists() ? userSnap.data() : {};
@@ -1218,6 +1497,7 @@ export async function importTransactionsBatchAtomic(
         const rates = resolveExchangeRates(userData?.exchangeRates);
 
         const accountCurrencyMap: Record<string, CurrencyCode> = {};
+        const updatedAccountsMap: Record<string, { balance: number; currency: CurrencyCode }> = {};
         const netDeltas: Record<string, number> = {};
 
         for (let j = 0; j < touchedAccountIds.length; j++) {
@@ -1231,6 +1511,7 @@ export async function importTransactionsBatchAtomic(
           netDeltas[accId] = 0;
         }
 
+        const loanPayments: Record<string, number> = {};
         for (const inp of chunk) {
           const resolvedCur: CurrencyCode =
             inp.currency ?? accountCurrencyMap[inp.accountId] ?? profileCur;
@@ -1244,6 +1525,18 @@ export async function importTransactionsBatchAtomic(
           for (const [accId, d] of Object.entries(rowDeltas)) {
             netDeltas[accId] = Math.round(((netDeltas[accId] ?? 0) + d) * 10000) / 10000;
           }
+          if (inp.type === 'expense' && inp.loanId?.trim()) {
+            const lId = inp.loanId.trim();
+            const lIdx = touchedLoanIds.indexOf(lId);
+            const lSnap = lIdx >= 0 ? loanSnaps[lIdx] : null;
+            if (lSnap && lSnap.exists()) {
+              const lCur: CurrencyCode = VALID_CURRENCY_SET.has(lSnap.data().currency)
+                ? lSnap.data().currency
+                : profileCur;
+              const convertedPay = convertCurrency(inp.amount, resolvedCur, lCur, rates);
+              loanPayments[lId] = (loanPayments[lId] ?? 0) + convertedPay;
+            }
+          }
         }
 
         for (let j = 0; j < touchedAccountIds.length; j++) {
@@ -1252,8 +1545,65 @@ export async function importTransactionsBatchAtomic(
           if (!accId || !snap || !snap.exists()) continue;
           const curBal = Number(snap.data().balance ?? 0);
           const nextBal = Math.round((curBal + (netDeltas[accId] ?? 0)) * 10000) / 10000;
+          updatedAccountsMap[accId] = {
+            balance: nextBal,
+            currency: accountCurrencyMap[accId] ?? profileCur,
+          };
           trx.update(snap.ref, {
             balance: nextBal,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        for (let j = 0; j < touchedLoanIds.length; j++) {
+          const lId = touchedLoanIds[j];
+          const lSnap = loanSnaps[j];
+          if (!lId || !lSnap || !lSnap.exists()) continue;
+          const pay = loanPayments[lId] ?? 0;
+          if (pay <= 0) continue;
+          const nextRemaining = Math.max(
+            0,
+            Math.round((Number(lSnap.data().remainingBalance ?? 0) - pay) * 10000) / 10000
+          );
+          trx.update(lSnap.ref, {
+            remainingBalance: nextRemaining,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        for (let j = 0; j < cleanSyncedGoalIds.length; j++) {
+          const gSnap = goalSnaps[j];
+          if (!gSnap || !gSnap.exists()) continue;
+          const gData = gSnap.data();
+          const linkedAccId = typeof gData.linkedAccountId === 'string' ? gData.linkedAccountId : '';
+          if (!gData.syncWithAccount || !linkedAccId || !updatedAccountsMap[linkedAccId]) continue;
+          const goalCur: CurrencyCode = VALID_CURRENCY_SET.has(gData.currency)
+            ? gData.currency
+            : profileCur;
+          const accInfo = updatedAccountsMap[linkedAccId];
+          const nextSynced = getEffectiveGoalCurrentAmount(
+            {
+              currentAmount: Number(gData.currentAmount ?? 0),
+              currency: goalCur,
+              linkedAccountId: linkedAccId,
+              syncWithAccount: true,
+            },
+            [
+              {
+                id: linkedAccId,
+                uid,
+                name: '',
+                type: 'checking',
+                currency: accInfo.currency,
+                balance: accInfo.balance,
+                archived: false,
+              },
+            ],
+            rates,
+            profileCur
+          );
+          trx.update(gSnap.ref, {
+            currentAmount: nextSynced,
             updatedAt: serverTimestamp(),
           });
         }
@@ -1271,7 +1621,9 @@ export async function importTransactionsBatchAtomic(
             accountId: inp.accountId,
             toAccountId: inp.type === 'transfer' ? inp.toAccountId : '',
             recurringId: inp.recurringId ?? '',
-            loanId: inp.loanId ?? '',
+            loanId: inp.type === 'expense' ? (inp.loanId ?? '') : '',
+            goalId: inp.goalId ?? '',
+            businessEntryId: inp.businessEntryId ?? '',
             date: inp.date,
             merchant: inp.merchant.trim().slice(0, 100),
             notes: inp.notes.trim().slice(0, 500),
@@ -1348,17 +1700,38 @@ export async function saveSubscription(
         ? data.currency
         : existingSub?.currency ?? 'USD';
 
+    const frequency: RecurringFrequency = VALID_REC_FREQS.has(data.frequency)
+      ? data.frequency
+      : 'monthly';
+    const rawTotalMonths = Number(data.totalMonths ?? 0);
+    const totalMonths =
+      frequency === 'weekly'
+        ? 0
+        : Number.isInteger(rawTotalMonths) && rawTotalMonths >= 1 && rawTotalMonths <= 120
+          ? rawTotalMonths
+          : 0;
+
+    const kind: RecurringKind =
+      data.kind === 'income' || data.group === 'income' ? 'income' : 'expense';
     const payload = {
       uid,
       name: data.name.trim().slice(0, 80),
-      group: VALID_REC_GROUPS.has(data.group) ? data.group : 'subscriptions',
-      frequency: VALID_REC_FREQS.has(data.frequency) ? data.frequency : 'monthly',
+      kind,
+      group:
+        kind === 'income'
+          ? 'income'
+          : VALID_REC_GROUPS.has(data.group)
+            ? data.group
+            : 'subscriptions',
+      frequency,
       subtype: VALID_REC_SUBTYPES.has(data.subtype) ? data.subtype : 'general',
       amount: Math.round(data.amount * 10000) / 10000,
       currency,
       billingDay: Math.max(1, Math.min(31, Math.trunc(data.billingDay || 1))),
       billingDayOfWeek: Math.max(1, Math.min(7, Math.trunc(data.billingDayOfWeek || 1))),
       remindDaysBefore: Math.trunc(data.remindDaysBefore),
+      totalMonths,
+      autoPay: data.autoPay !== false,
       categoryId: data.categoryId,
       accountId: data.accountId,
       active: Boolean(data.active),
@@ -1378,6 +1751,174 @@ export async function saveSubscription(
     return subId;
   } catch (error) {
     handleFirestoreError(error, existingSub ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function autoChargeSubscriptionAtomic(
+  uid: string,
+  sub: Subscription,
+  chargeDateISO: string,
+  accountId: string,
+  categoryId: string,
+  priorChargedCount: number,
+  txNote: string,
+  syncedGoalIds: string[] = []
+): Promise<boolean> {
+  const sanitizedSubId = sub.id.replace(/[^a-zA-Z0-9_\-]/g, '_');
+  const txId = `auto_${sanitizedSubId}_${chargeDateISO}`.slice(0, 128);
+  const path = `users/${uid}/transactions/${txId}`;
+  const cleanSyncedGoalIds = Array.from(new Set(syncedGoalIds.filter(Boolean)));
+
+  try {
+    let didCharge = false;
+    await runTransaction(db, async (trx) => {
+      const userRef = doc(db, 'users', uid);
+      const subRef = doc(db, 'users', uid, 'subscriptions', sub.id);
+      const txRef = doc(db, 'users', uid, 'transactions', txId);
+      const accRef = doc(db, 'users', uid, 'accounts', accountId);
+      const catRef = doc(db, 'users', uid, 'categories', categoryId);
+
+      // Perform all reads first per Firestore transaction requirements
+      const [userSnap, subSnap, txSnap, accSnap, catSnap, ...goalSnaps] = await Promise.all([
+        trx.get(userRef),
+        trx.get(subRef),
+        trx.get(txRef),
+        trx.get(accRef),
+        trx.get(catRef),
+        ...cleanSyncedGoalIds.map((gId) => trx.get(doc(db, 'users', uid, 'goals', gId))),
+      ]);
+
+      if (txSnap.exists() || !subSnap.exists() || !accSnap.exists() || !catSnap.exists()) {
+        return;
+      }
+
+      const subData = subSnap.data();
+      if (!subData.active || subData.autoPay === false || subData.accountId !== accountId) {
+        return;
+      }
+      if (accSnap.data()?.archived) {
+        return;
+      }
+
+      const freq: RecurringFrequency = subData.frequency === 'weekly' ? 'weekly' : 'monthly';
+      const rawMonths = Number(subData.totalMonths ?? 0);
+      const totalMonths =
+        freq === 'weekly'
+          ? 0
+          : Number.isInteger(rawMonths) && rawMonths >= 1 && rawMonths <= 120
+            ? rawMonths
+            : 0;
+      if (totalMonths > 0 && priorChargedCount >= totalMonths) {
+        return;
+      }
+
+      const subKind: RecurringKind =
+        subData.kind === 'income' || subData.group === 'income' ? 'income' : 'expense';
+      const latestSub: Subscription = {
+        ...sub,
+        name: typeof subData.name === 'string' ? subData.name : sub.name,
+        kind: subKind,
+        group: subKind === 'income' ? 'income' : sub.group,
+        frequency: freq,
+        amount: Number(subData.amount ?? sub.amount),
+        billingDay: Number(subData.billingDay ?? sub.billingDay ?? 1),
+        billingDayOfWeek: Number(subData.billingDayOfWeek ?? sub.billingDayOfWeek ?? 1),
+        active: Boolean(subData.active),
+        totalMonths,
+        autoPay: subData.autoPay !== false,
+      };
+      const status = computeSubscriptionStatus(latestSub, parseISODateLocal(chargeDateISO));
+      if (!status.isDueToday) {
+        return;
+      }
+
+      const userData = userSnap.exists() ? userSnap.data() : {};
+      const profileCur: CurrencyCode = VALID_CURRENCY_SET.has(userData?.currency)
+        ? userData.currency
+        : 'USD';
+      const rates = resolveExchangeRates(userData?.exchangeRates);
+
+      const accData = accSnap.data();
+      const accCur: CurrencyCode = VALID_CURRENCY_SET.has(accData?.currency)
+        ? accData.currency
+        : profileCur;
+      const rawSubCur = subData.currency as CurrencyCode;
+      const subCur: CurrencyCode = VALID_CURRENCY_SET.has(rawSubCur) ? rawSubCur : accCur;
+
+      const rawAmount = Math.round(latestSub.amount * 10000) / 10000;
+      if (!Number.isFinite(rawAmount) || rawAmount <= 0) {
+        return;
+      }
+
+      const amountInAccCur =
+        subCur === accCur
+          ? rawAmount
+          : Math.round(convertCurrency(rawAmount, subCur, accCur, rates) * 10000) / 10000;
+      const signedDelta = subKind === 'income' ? amountInAccCur : -amountInAccCur;
+      const nextBal = Math.round((Number(accData?.balance ?? 0) + signedDelta) * 10000) / 10000;
+
+      trx.update(accRef, {
+        balance: nextBal,
+        updatedAt: serverTimestamp(),
+      });
+
+      trx.set(txRef, {
+        uid,
+        type: subKind,
+        amount: rawAmount,
+        currency: subCur,
+        categoryId,
+        accountId,
+        toAccountId: '',
+        recurringId: sub.id,
+        loanId: '',
+        goalId: '',
+        businessEntryId: '',
+        date: chargeDateISO,
+        merchant:
+          latestSub.name.trim().slice(0, 100) ||
+          (subKind === 'income' ? 'Recurring Income' : 'Recurring Expense'),
+        notes: txNote.trim().slice(0, 500),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      for (const gSnap of goalSnaps) {
+        if (!gSnap.exists()) continue;
+        const gData = gSnap.data();
+        if (!gData.syncWithAccount || gData.linkedAccountId !== accountId) continue;
+        const goalCur: CurrencyCode = VALID_CURRENCY_SET.has(gData.currency)
+          ? gData.currency
+          : profileCur;
+        const nextSynced = getEffectiveGoalCurrentAmount(
+          {
+            currentAmount: Number(gData.currentAmount ?? 0),
+            currency: goalCur,
+            linkedAccountId: accountId,
+            syncWithAccount: true,
+          },
+          [{ id: accountId, uid, name: '', type: 'checking', currency: accCur, balance: nextBal, archived: false }],
+          rates,
+          profileCur
+        );
+        trx.update(gSnap.ref, {
+          currentAmount: nextSynced,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (totalMonths > 0 && priorChargedCount + 1 >= totalMonths) {
+        trx.update(subRef, {
+          active: false,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      didCharge = true;
+    });
+    return didCharge;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
@@ -1417,7 +1958,51 @@ export async function saveGoal(
 ): Promise<string> {
   const goalId = existingGoal ? existingGoal.id : generateSafeId('goal');
   const path = `users/${uid}/goals/${goalId}`;
+  const linkedAccountId = (data.linkedAccountId ?? '').trim();
+  const syncWithAccount = Boolean(data.syncWithAccount && linkedAccountId);
+  const goalCurrency: CurrencyCode = VALID_CURRENCY_SET.has(data.currency) ? data.currency : 'USD';
+
   try {
+    let resolvedCurrentAmount = Math.round(Math.max(0, data.currentAmount) * 10000) / 10000;
+    if (syncWithAccount && linkedAccountId) {
+      const [userSnap, accSnap] = await Promise.all([
+        getDoc(doc(db, 'users', uid)),
+        getDoc(doc(db, 'users', uid, 'accounts', linkedAccountId)),
+      ]);
+      if (accSnap.exists()) {
+        const userData = userSnap.exists() ? userSnap.data() : {};
+        const profileCur: CurrencyCode = VALID_CURRENCY_SET.has(userData?.currency)
+          ? userData.currency
+          : 'USD';
+        const rates = resolveExchangeRates(userData?.exchangeRates);
+        const accData = accSnap.data();
+        const accCur: CurrencyCode = VALID_CURRENCY_SET.has(accData?.currency)
+          ? accData.currency
+          : profileCur;
+        resolvedCurrentAmount = getEffectiveGoalCurrentAmount(
+          {
+            currentAmount: resolvedCurrentAmount,
+            currency: goalCurrency,
+            linkedAccountId,
+            syncWithAccount: true,
+          },
+          [
+            {
+              id: linkedAccountId,
+              uid,
+              name: '',
+              type: 'checking',
+              currency: accCur,
+              balance: Number(accData?.balance ?? 0),
+              archived: false,
+            },
+          ],
+          rates,
+          profileCur
+        );
+      }
+    }
+
     const batch = writeBatch(db);
     const ref = doc(db, 'users', uid, 'goals', goalId);
     const payload = {
@@ -1425,10 +2010,11 @@ export async function saveGoal(
       name: data.name.trim().slice(0, 80),
       category: VALID_GOAL_CATS.has(data.category) ? data.category : 'general',
       targetAmount: Math.round(data.targetAmount * 10000) / 10000,
-      currentAmount: Math.round(data.currentAmount * 10000) / 10000,
-      currency: VALID_CURRENCY_SET.has(data.currency) ? data.currency : 'USD',
+      currentAmount: resolvedCurrentAmount,
+      currency: goalCurrency,
       targetDate: data.targetDate ?? '',
-      linkedAccountId: data.linkedAccountId ?? '',
+      linkedAccountId,
+      syncWithAccount,
       notes: data.notes.trim().slice(0, 300),
       updatedAt: serverTimestamp(),
     };
@@ -1452,57 +2038,124 @@ export async function contributeToGoalAtomic(
   goalId: string,
   addAmount: number,
   deductAccountId?: string,
-  options?: GoalContributionOptions
+  options?: GoalContributionOptions,
+  syncedGoalIds: string[] = []
 ): Promise<void> {
   const path = `users/${uid}/goals/${goalId}`;
+  const mode = options?.mode ?? (deductAccountId ? 'expense' : 'adjust');
+  const cleanSyncedIds = Array.from(new Set(syncedGoalIds.filter((id) => Boolean(id) && id !== goalId)));
+
   try {
     await runTransaction(db, async (trx) => {
       const userRef = doc(db, 'users', uid);
       const goalRef = doc(db, 'users', uid, 'goals', goalId);
-      const accRef = deductAccountId ? doc(db, 'users', uid, 'accounts', deductAccountId) : null;
-      const requestedCatId = (options?.categoryId || 'cat_housing').trim() || 'cat_housing';
-      const catRef = deductAccountId ? doc(db, 'users', uid, 'categories', requestedCatId) : null;
-      const fallbackCatRef =
-        deductAccountId && requestedCatId !== 'cat_housing'
-          ? doc(db, 'users', uid, 'categories', 'cat_housing')
-          : null;
 
-      const [userSnap, goalSnap, accSnap, catSnap, fallbackCatSnap] = await Promise.all([
-        trx.get(userRef),
-        trx.get(goalRef),
-        accRef ? trx.get(accRef) : Promise.resolve(null),
-        catRef ? trx.get(catRef) : Promise.resolve(null),
-        fallbackCatRef ? trx.get(fallbackCatRef) : Promise.resolve(null),
-      ]);
-
+      // Phase 1 read: user + primary goal (so we know goalData.linkedAccountId if transfer)
+      const [userSnap, goalSnap] = await Promise.all([trx.get(userRef), trx.get(goalRef)]);
       if (!goalSnap.exists()) {
         throw new Error('Goal no longer exists.');
       }
+      const goalData = goalSnap.data();
+
+      const sourceAccId =
+        mode === 'transfer'
+          ? (options?.sourceAccountId || deductAccountId || '').trim()
+          : mode === 'expense'
+            ? (deductAccountId || '').trim()
+            : '';
+      const destAccId =
+        mode === 'transfer'
+          ? String(goalData.linkedAccountId ?? '').trim()
+          : '';
+
+      if (mode === 'transfer') {
+        if (!sourceAccId || !destAccId || sourceAccId === destAccId) {
+          throw new Error('Transfer requires distinct source and linked goal accounts.');
+        }
+      }
+
+      const requestedCatId = (options?.categoryId || 'cat_housing').trim() || 'cat_housing';
+
+      // Phase 2 reads: accounts, categories, sibling synced goals (all BEFORE any writes)
+      const [sourceAccSnap, destAccSnap, catSnap, fallbackCatSnap, ...siblingGoalSnaps] =
+        await Promise.all([
+          sourceAccId ? trx.get(doc(db, 'users', uid, 'accounts', sourceAccId)) : Promise.resolve(null),
+          destAccId ? trx.get(doc(db, 'users', uid, 'accounts', destAccId)) : Promise.resolve(null),
+          mode === 'expense' ? trx.get(doc(db, 'users', uid, 'categories', requestedCatId)) : Promise.resolve(null),
+          mode === 'expense' && requestedCatId !== 'cat_housing'
+            ? trx.get(doc(db, 'users', uid, 'categories', 'cat_housing'))
+            : Promise.resolve(null),
+          ...cleanSyncedIds.map((id) => trx.get(doc(db, 'users', uid, 'goals', id))),
+        ]);
 
       const userData = userSnap.exists() ? userSnap.data() : {};
       const profileCur: CurrencyCode = VALID_CURRENCY_SET.has(userData?.currency)
         ? userData.currency
         : 'USD';
       const rates = resolveExchangeRates(userData?.exchangeRates);
-
-      const goalData = goalSnap.data();
       const goalCur: CurrencyCode = VALID_CURRENCY_SET.has(goalData.currency)
         ? goalData.currency
         : profileCur;
-      const nextCurrent = Math.round((Number(goalData.currentAmount ?? 0) + addAmount) * 10000) / 10000;
 
-      if (accRef && accSnap && deductAccountId) {
-        if (!accSnap.exists()) {
+      const updatedAccountsMap: Record<string, { balance: number; currency: CurrencyCode }> = {};
+
+      if (mode === 'transfer' && sourceAccSnap && destAccSnap && sourceAccId && destAccId) {
+        if (!sourceAccSnap.exists() || !destAccSnap.exists()) {
+          throw new Error('Selected transfer account no longer exists.');
+        }
+        const srcData = sourceAccSnap.data();
+        const dstData = destAccSnap.data();
+        const srcCur: CurrencyCode = VALID_CURRENCY_SET.has(srcData.currency)
+          ? srcData.currency
+          : profileCur;
+        const dstCur: CurrencyCode = VALID_CURRENCY_SET.has(dstData.currency)
+          ? dstData.currency
+          : profileCur;
+
+        const debitSrc = Math.round(convertCurrency(addAmount, goalCur, srcCur, rates) * 10000) / 10000;
+        const creditDst = Math.round(convertCurrency(addAmount, goalCur, dstCur, rates) * 10000) / 10000;
+        const nextSrcBal = Math.round((Number(srcData.balance ?? 0) - debitSrc) * 10000) / 10000;
+        const nextDstBal = Math.round((Number(dstData.balance ?? 0) + creditDst) * 10000) / 10000;
+
+        updatedAccountsMap[sourceAccId] = { balance: nextSrcBal, currency: srcCur };
+        updatedAccountsMap[destAccId] = { balance: nextDstBal, currency: dstCur };
+
+        trx.update(sourceAccSnap.ref, { balance: nextSrcBal, updatedAt: serverTimestamp() });
+        trx.update(destAccSnap.ref, { balance: nextDstBal, updatedAt: serverTimestamp() });
+
+        const txId = generateSafeId('tx');
+        trx.set(doc(db, 'users', uid, 'transactions', txId), {
+          uid,
+          type: 'transfer',
+          amount: debitSrc,
+          currency: srcCur,
+          categoryId: 'transfer',
+          accountId: sourceAccId,
+          toAccountId: destAccId,
+          recurringId: '',
+          loanId: '',
+          goalId,
+          businessEntryId: '',
+          date: options?.dateISO || getTodayISO(),
+          merchant: String(goalData.name ?? 'Savings Goal').slice(0, 100),
+          notes: (options?.notes || 'Goal contribution').slice(0, 500),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else if (mode === 'expense' && sourceAccSnap && sourceAccId) {
+        if (!sourceAccSnap.exists()) {
           throw new Error('Selected funding account no longer exists.');
         }
-        const accData = accSnap.data();
+        const accData = sourceAccSnap.data();
         const accCur: CurrencyCode = VALID_CURRENCY_SET.has(accData.currency)
           ? accData.currency
           : profileCur;
         const debitInAccCurrency =
           Math.round(convertCurrency(addAmount, goalCur, accCur, rates) * 10000) / 10000;
         const nextBal = Math.round((Number(accData.balance ?? 0) - debitInAccCurrency) * 10000) / 10000;
-        trx.update(accRef, {
+
+        updatedAccountsMap[sourceAccId] = { balance: nextBal, currency: accCur };
+        trx.update(sourceAccSnap.ref, {
           balance: nextBal,
           updatedAt: serverTimestamp(),
         });
@@ -1519,10 +2172,12 @@ export async function contributeToGoalAtomic(
           amount: debitInAccCurrency,
           currency: accCur,
           categoryId: resolvedCatId,
-          accountId: deductAccountId,
+          accountId: sourceAccId,
           toAccountId: '',
           recurringId: '',
           loanId: '',
+          goalId,
+          businessEntryId: '',
           date: options?.dateISO || getTodayISO(),
           merchant: String(goalData.name ?? 'Savings Goal').slice(0, 100),
           notes: (options?.notes || 'Goal contribution').slice(0, 500),
@@ -1531,10 +2186,71 @@ export async function contributeToGoalAtomic(
         });
       }
 
+      const primaryLinkedId = typeof goalData.linkedAccountId === 'string' ? goalData.linkedAccountId : '';
+      let nextGoalCurrent = Math.round((Number(goalData.currentAmount ?? 0) + addAmount) * 10000) / 10000;
+      if (goalData.syncWithAccount && primaryLinkedId && updatedAccountsMap[primaryLinkedId]) {
+        const accInfo = updatedAccountsMap[primaryLinkedId];
+        nextGoalCurrent = getEffectiveGoalCurrentAmount(
+          {
+            currentAmount: nextGoalCurrent,
+            currency: goalCur,
+            linkedAccountId: primaryLinkedId,
+            syncWithAccount: true,
+          },
+          [
+            {
+              id: primaryLinkedId,
+              uid,
+              name: '',
+              type: 'checking',
+              currency: accInfo.currency,
+              balance: accInfo.balance,
+              archived: false,
+            },
+          ],
+          rates,
+          profileCur
+        );
+      }
+
       trx.update(goalRef, {
-        currentAmount: nextCurrent,
+        currentAmount: Math.max(0, nextGoalCurrent),
         updatedAt: serverTimestamp(),
       });
+
+      for (const sSnap of siblingGoalSnaps) {
+        if (!sSnap.exists()) continue;
+        const sData = sSnap.data();
+        const sLinkedId = typeof sData.linkedAccountId === 'string' ? sData.linkedAccountId : '';
+        if (!sData.syncWithAccount || !sLinkedId || !updatedAccountsMap[sLinkedId]) continue;
+        const sCur: CurrencyCode = VALID_CURRENCY_SET.has(sData.currency) ? sData.currency : profileCur;
+        const accInfo = updatedAccountsMap[sLinkedId];
+        const nextSibling = getEffectiveGoalCurrentAmount(
+          {
+            currentAmount: Number(sData.currentAmount ?? 0),
+            currency: sCur,
+            linkedAccountId: sLinkedId,
+            syncWithAccount: true,
+          },
+          [
+            {
+              id: sLinkedId,
+              uid,
+              name: '',
+              type: 'checking',
+              currency: accInfo.currency,
+              balance: accInfo.balance,
+              archived: false,
+            },
+          ],
+          rates,
+          profileCur
+        );
+        trx.update(sSnap.ref, {
+          currentAmount: nextSibling,
+          updatedAt: serverTimestamp(),
+        });
+      }
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -1573,6 +2289,7 @@ export async function saveLoan(
       dueDay: Math.max(1, Math.min(31, Math.trunc(data.dueDay || 1))),
       currency: VALID_CURRENCY_SET.has(data.currency) ? data.currency : 'USD',
       linkedAccountId: data.linkedAccountId ?? '',
+      autoPay: data.autoPay === true,
       notes: data.notes.trim().slice(0, 300),
       updatedAt: serverTimestamp(),
     };
@@ -1597,19 +2314,22 @@ export async function recordLoanPaymentAtomic(
   paymentAmount: number,
   dateISO: string,
   payFromAccountId?: string,
-  categoryId = 'cat_housing'
+  categoryId = 'cat_housing',
+  syncedGoalIds: string[] = []
 ): Promise<void> {
   const path = `users/${uid}/loans/${loanId}`;
+  const cleanSyncedIds = Array.from(new Set(syncedGoalIds.filter(Boolean)));
   try {
     await runTransaction(db, async (trx) => {
       const userRef = doc(db, 'users', uid);
       const loanRef = doc(db, 'users', uid, 'loans', loanId);
       const accRef = payFromAccountId ? doc(db, 'users', uid, 'accounts', payFromAccountId) : null;
 
-      const [userSnap, loanSnap, accSnap] = await Promise.all([
+      const [userSnap, loanSnap, accSnap, ...goalSnaps] = await Promise.all([
         trx.get(userRef),
         trx.get(loanRef),
         accRef ? trx.get(accRef) : Promise.resolve(null),
+        ...cleanSyncedIds.map((gId) => trx.get(doc(db, 'users', uid, 'goals', gId))),
       ]);
 
       if (!loanSnap.exists()) {
@@ -1664,16 +2384,184 @@ export async function recordLoanPaymentAtomic(
           toAccountId: '',
           recurringId: '',
           loanId,
+          goalId: '',
+          businessEntryId: '',
           date: dateISO,
           merchant: String(loanData.name ?? 'Loan Payment').slice(0, 100),
           notes: 'Loan payment',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+
+        for (const gSnap of goalSnaps) {
+          if (!gSnap.exists()) continue;
+          const gData = gSnap.data();
+          if (!gData.syncWithAccount || gData.linkedAccountId !== payFromAccountId) continue;
+          const goalCur: CurrencyCode = VALID_CURRENCY_SET.has(gData.currency)
+            ? gData.currency
+            : profileCur;
+          const nextSynced = getEffectiveGoalCurrentAmount(
+            {
+              currentAmount: Number(gData.currentAmount ?? 0),
+              currency: goalCur,
+              linkedAccountId: payFromAccountId,
+              syncWithAccount: true,
+            },
+            [{ id: payFromAccountId, uid, name: '', type: 'checking', currency: accCur, balance: nextBal, archived: false }],
+            rates,
+            profileCur
+          );
+          trx.update(gSnap.ref, {
+            currentAmount: nextSynced,
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function autoPayLoanAtomic(
+  uid: string,
+  loan: Loan,
+  chargeDateISO: string,
+  accountId: string,
+  categoryId: string,
+  txNote: string,
+  syncedGoalIds: string[] = []
+): Promise<boolean> {
+  const sanitizedLoanId = loan.id.replace(/[^a-zA-Z0-9_\-]/g, '_');
+  const txId = `autoloan_${sanitizedLoanId}_${chargeDateISO}`.slice(0, 128);
+  const path = `users/${uid}/transactions/${txId}`;
+  const cleanSyncedIds = Array.from(new Set(syncedGoalIds.filter(Boolean)));
+
+  try {
+    let didPay = false;
+    await runTransaction(db, async (trx) => {
+      const userRef = doc(db, 'users', uid);
+      const loanRef = doc(db, 'users', uid, 'loans', loan.id);
+      const txRef = doc(db, 'users', uid, 'transactions', txId);
+      const accRef = doc(db, 'users', uid, 'accounts', accountId);
+      const catRef = doc(db, 'users', uid, 'categories', categoryId);
+
+      const [userSnap, loanSnap, txSnap, accSnap, catSnap, ...goalSnaps] = await Promise.all([
+        trx.get(userRef),
+        trx.get(loanRef),
+        trx.get(txRef),
+        trx.get(accRef),
+        trx.get(catRef),
+        ...cleanSyncedIds.map((gId) => trx.get(doc(db, 'users', uid, 'goals', gId))),
+      ]);
+
+      if (txSnap.exists() || !loanSnap.exists() || !accSnap.exists() || !catSnap.exists()) {
+        return;
+      }
+
+      const loanData = loanSnap.data();
+      if (!isLoanAutoPayEnabled({ autoPay: loanData.autoPay === true }) || loanData.linkedAccountId !== accountId) {
+        return;
+      }
+      if (accSnap.data()?.archived) {
+        return;
+      }
+
+      const userData = userSnap.exists() ? userSnap.data() : {};
+      const profileCur: CurrencyCode = VALID_CURRENCY_SET.has(userData?.currency)
+        ? userData.currency
+        : 'USD';
+      const rates = resolveExchangeRates(userData?.exchangeRates);
+
+      const latestLoan: Loan = {
+        ...loan,
+        name: typeof loanData.name === 'string' ? loanData.name : loan.name,
+        remainingBalance: Number(loanData.remainingBalance ?? 0),
+        monthlyPayment: Number(loanData.monthlyPayment ?? 0),
+        dueDay: Number(loanData.dueDay ?? 1),
+        currency: VALID_CURRENCY_SET.has(loanData.currency) ? loanData.currency : profileCur,
+        linkedAccountId: typeof loanData.linkedAccountId === 'string' ? loanData.linkedAccountId : '',
+        autoPay: loanData.autoPay === true,
+      };
+
+      const dueStatus = computeLoanDueStatus(latestLoan, parseISODateLocal(chargeDateISO));
+      if (!dueStatus.isDueToday || latestLoan.remainingBalance <= 0 || latestLoan.monthlyPayment <= 0) {
+        return;
+      }
+
+      const paymentInLoanCur =
+        Math.round(Math.min(latestLoan.monthlyPayment, latestLoan.remainingBalance) * 10000) / 10000;
+      const nextRemaining = Math.max(
+        0,
+        Math.round((latestLoan.remainingBalance - paymentInLoanCur) * 10000) / 10000
+      );
+
+      const accData = accSnap.data();
+      const accCur: CurrencyCode = VALID_CURRENCY_SET.has(accData?.currency)
+        ? accData.currency
+        : profileCur;
+      const debitInAccCur =
+        latestLoan.currency === accCur
+          ? paymentInLoanCur
+          : Math.round(convertCurrency(paymentInLoanCur, latestLoan.currency, accCur, rates) * 10000) / 10000;
+      const nextBal = Math.round((Number(accData?.balance ?? 0) - debitInAccCur) * 10000) / 10000;
+
+      trx.update(accRef, {
+        balance: nextBal,
+        updatedAt: serverTimestamp(),
+      });
+      trx.update(loanRef, {
+        remainingBalance: nextRemaining,
+        updatedAt: serverTimestamp(),
+      });
+      trx.set(txRef, {
+        uid,
+        type: 'expense',
+        amount: debitInAccCur,
+        currency: accCur,
+        categoryId,
+        accountId,
+        toAccountId: '',
+        recurringId: '',
+        loanId: loan.id,
+        goalId: '',
+        businessEntryId: '',
+        date: chargeDateISO,
+        merchant: latestLoan.name.trim().slice(0, 100) || 'Loan Payment',
+        notes: txNote.trim().slice(0, 500),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      for (const gSnap of goalSnaps) {
+        if (!gSnap.exists()) continue;
+        const gData = gSnap.data();
+        if (!gData.syncWithAccount || gData.linkedAccountId !== accountId) continue;
+        const goalCur: CurrencyCode = VALID_CURRENCY_SET.has(gData.currency)
+          ? gData.currency
+          : profileCur;
+        const nextSynced = getEffectiveGoalCurrentAmount(
+          {
+            currentAmount: Number(gData.currentAmount ?? 0),
+            currency: goalCur,
+            linkedAccountId: accountId,
+            syncWithAccount: true,
+          },
+          [{ id: accountId, uid, name: '', type: 'checking', currency: accCur, balance: nextBal, archived: false }],
+          rates,
+          profileCur
+        );
+        trx.update(gSnap.ref, {
+          currentAmount: nextSynced,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      didPay = true;
+    });
+    return didPay;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
@@ -1744,17 +2632,30 @@ export async function importBackupAtomic(
     }
 
     for (const sub of payload.subscriptions ?? []) {
+      const freq: RecurringFrequency = sub.frequency === 'weekly' ? 'weekly' : 'monthly';
+      const rawMonths = Number(sub.totalMonths ?? 0);
+      const totalMonths =
+        freq === 'weekly'
+          ? 0
+          : Number.isInteger(rawMonths) && rawMonths >= 1 && rawMonths <= 120
+            ? rawMonths
+            : 0;
+      const subKind: RecurringKind =
+        sub.kind === 'income' || sub.group === 'income' ? 'income' : 'expense';
       setupBatch.set(doc(db, 'users', uid, 'subscriptions', sub.id), {
         uid,
         name: sub.name,
-        group: sub.group ?? 'subscriptions',
-        frequency: sub.frequency ?? 'monthly',
+        kind: subKind,
+        group: subKind === 'income' ? 'income' : (sub.group ?? 'subscriptions'),
+        frequency: freq,
         subtype: sub.subtype ?? 'general',
         amount: sub.amount,
         currency: sub.currency ?? payload.currency,
         billingDay: sub.billingDay,
         billingDayOfWeek: sub.billingDayOfWeek ?? 1,
         remindDaysBefore: sub.remindDaysBefore,
+        totalMonths,
+        autoPay: sub.autoPay !== false,
         categoryId: sub.categoryId,
         accountId: sub.accountId,
         active: sub.active,
@@ -1774,6 +2675,7 @@ export async function importBackupAtomic(
         currency: goal.currency,
         targetDate: goal.targetDate ?? '',
         linkedAccountId: goal.linkedAccountId ?? '',
+        syncWithAccount: Boolean(goal.syncWithAccount),
         notes: goal.notes ?? '',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1792,6 +2694,7 @@ export async function importBackupAtomic(
         dueDay: loan.dueDay,
         currency: loan.currency,
         linkedAccountId: loan.linkedAccountId ?? '',
+        autoPay: loan.autoPay === true,
         notes: loan.notes ?? '',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1821,6 +2724,8 @@ export async function importBackupAtomic(
           toAccountId: tx.type === 'transfer' ? tx.toAccountId : '',
           recurringId: tx.recurringId ?? '',
           loanId: tx.loanId ?? '',
+          goalId: tx.goalId ?? '',
+          businessEntryId: tx.businessEntryId ?? '',
           date: tx.date,
           merchant: tx.merchant,
           notes: tx.notes,
@@ -1887,9 +2792,11 @@ export async function deleteVenture(uid: string, id: string): Promise<void> {
 export async function deleteVentureWithCleanup(
   uid: string,
   ventureId: string,
-  mode: VentureDeleteMode
+  mode: VentureDeleteMode,
+  syncedGoalIds: string[] = []
 ): Promise<void> {
   const path = `users/${uid}/ventures/${ventureId}`;
+  const cleanSyncedIds = Array.from(new Set(syncedGoalIds.filter(Boolean)));
   try {
     const [expSnap, invSnap] = await Promise.all([
       getDocs(
@@ -1924,25 +2831,39 @@ export async function deleteVentureWithCleanup(
         await batch.commit();
       }
     } else {
-      const CHUNK = 200;
+      const CHUNK = 150;
       for (let i = 0; i < expDocs.length; i += CHUNK) {
         const chunk = expDocs.slice(i, i + CHUNK);
         await runTransaction(db, async (trx) => {
+          const mirrorTxRefs = chunk.map((d) =>
+            doc(db, 'users', uid, 'transactions', `btx_${d.id}`.slice(0, 128))
+          );
+
+          const [userSnap, mirrorSnaps, goalSnaps] = await Promise.all([
+            trx.get(doc(db, 'users', uid)),
+            Promise.all(mirrorTxRefs.map((ref) => trx.get(ref))),
+            Promise.all(cleanSyncedIds.map((gId) => trx.get(doc(db, 'users', uid, 'goals', gId)))),
+          ]);
+
           const touchedAccountIds = Array.from(
             new Set(
-              chunk
-                .map((d) => {
+              [
+                ...chunk.map((d) => {
                   const acc = d.data()?.accountId;
                   return typeof acc === 'string' ? acc.trim() : '';
-                })
-                .filter(Boolean)
+                }),
+                ...mirrorSnaps.map((ms) => {
+                  if (!ms.exists()) return '';
+                  const acc = ms.data()?.accountId;
+                  return typeof acc === 'string' ? acc.trim() : '';
+                }),
+              ].filter(Boolean)
             )
           );
 
-          const [userSnap, ...accSnaps] = await Promise.all([
-            trx.get(doc(db, 'users', uid)),
-            ...touchedAccountIds.map((accId) => trx.get(doc(db, 'users', uid, 'accounts', accId))),
-          ]);
+          const accSnaps = await Promise.all(
+            touchedAccountIds.map((accId) => trx.get(doc(db, 'users', uid, 'accounts', accId)))
+          );
 
           const userData = userSnap.exists() ? userSnap.data() : {};
           const profileCur: CurrencyCode = VALID_CURRENCY_SET.has(userData?.currency)
@@ -1953,6 +2874,13 @@ export async function deleteVentureWithCleanup(
           const accSnapMap = new Map<string, (typeof accSnaps)[number]>();
           const accCurMap: Record<string, CurrencyCode> = {};
           const deltas: Record<string, number> = {};
+          const mirrorDeletedAccIds = new Set<string>();
+
+          for (const ms of mirrorSnaps) {
+            if (ms.exists() && typeof ms.data()?.accountId === 'string' && ms.data().accountId) {
+              mirrorDeletedAccIds.add(ms.data().accountId);
+            }
+          }
 
           for (let j = 0; j < touchedAccountIds.length; j++) {
             const accId = touchedAccountIds[j];
@@ -1982,14 +2910,51 @@ export async function deleteVentureWithCleanup(
             }
           }
 
+          const updatedAccountsMap: Record<string, { balance: number; currency: CurrencyCode }> = {};
           for (const [accId, snap] of accSnapMap.entries()) {
             const delta = deltas[accId] ?? 0;
-            if (delta === 0) continue;
+            if (delta === 0 && !mirrorDeletedAccIds.has(accId)) continue;
             const nextBal = Math.round((Number(snap.data()?.balance ?? 0) + delta) * 10000) / 10000;
+            updatedAccountsMap[accId] = {
+              balance: nextBal,
+              currency: accCurMap[accId] ?? profileCur,
+            };
             trx.update(snap.ref, {
               balance: nextBal,
               updatedAt: serverTimestamp(),
             });
+          }
+
+          for (const gSnap of goalSnaps) {
+            if (!gSnap.exists()) continue;
+            const gData = gSnap.data();
+            const linkedAccId = typeof gData.linkedAccountId === 'string' ? gData.linkedAccountId : '';
+            if (!gData.syncWithAccount || !linkedAccId || !updatedAccountsMap[linkedAccId]) continue;
+            const goalCur: CurrencyCode = VALID_CURRENCY_SET.has(gData.currency)
+              ? gData.currency
+              : profileCur;
+            const accInfo = updatedAccountsMap[linkedAccId];
+            const nextSynced = getEffectiveGoalCurrentAmount(
+              {
+                currentAmount: Number(gData.currentAmount ?? 0),
+                currency: goalCur,
+                linkedAccountId: linkedAccId,
+                syncWithAccount: true,
+              },
+              [{ id: linkedAccId, uid, name: '', type: 'checking', currency: accInfo.currency, balance: accInfo.balance, archived: false }],
+              rates,
+              profileCur
+            );
+            trx.update(gSnap.ref, {
+              currentAmount: nextSynced,
+              updatedAt: serverTimestamp(),
+            });
+          }
+
+          for (const ms of mirrorSnaps) {
+            if (ms.exists()) {
+              trx.delete(ms.ref);
+            }
           }
 
           for (const d of chunk) {
@@ -2068,9 +3033,11 @@ export async function saveBusinessExpense(
     category: BusinessCategory;
     date: string;
     taxDeductible: boolean;
+    mirrorToLedger?: boolean;
     notes: string;
   },
-  existing?: BusinessExpense | null
+  existing?: BusinessExpense | null,
+  syncedGoalIds: string[] = []
 ): Promise<string> {
   const id = existing ? existing.id : generateSafeId(data.type === 'income' ? 'binc' : 'bexp');
   const path = `users/${uid}/businessExpenses/${id}`;
@@ -2079,18 +3046,36 @@ export async function saveBusinessExpense(
   const entryType: BusinessEntryType = data.type === 'income' ? 'income' : 'expense';
   const entryCur: CurrencyCode = VALID_CURRENCY_SET.has(data.currency) ? data.currency : 'USD';
   const roundedAmount = Math.round(data.amount * 10000) / 10000;
+  const shouldMirror = Boolean(data.mirrorToLedger && cleanAccountId);
+  const mirrorTxId = `btx_${id}`.slice(0, 128);
+  const mirrorCatId = entryType === 'income' ? 'cat_salary' : 'cat_food';
+  const cleanSyncedIds = Array.from(new Set(syncedGoalIds.filter(Boolean)));
 
   try {
     await runTransaction(db, async (trx) => {
+      const mirrorTxRef = doc(db, 'users', uid, 'transactions', mirrorTxId);
+      const mirrorCatRef = doc(db, 'users', uid, 'categories', mirrorCatId);
+
+      // Phase 1 reads: user, existing mirror tx (to check its accountId), category, and synced goals
+      const [userSnap, existingMirrorSnap, mirrorCatSnap, goalSnaps] = await Promise.all([
+        trx.get(doc(db, 'users', uid)),
+        trx.get(mirrorTxRef),
+        shouldMirror ? trx.get(mirrorCatRef) : Promise.resolve(null),
+        Promise.all(cleanSyncedIds.map((gId) => trx.get(doc(db, 'users', uid, 'goals', gId)))),
+      ]);
+
+      const mirrorOldAccId = existingMirrorSnap.exists()
+        ? String(existingMirrorSnap.data()?.accountId ?? '').trim()
+        : '';
+
       const touchedAccountIds = Array.from(
-        new Set([cleanAccountId, oldAccountId].filter(Boolean))
+        new Set([cleanAccountId, oldAccountId, mirrorOldAccId].filter(Boolean))
       );
 
-      // Perform all reads first per Firestore transaction rules
-      const [userSnap, ...accountSnaps] = await Promise.all([
-        trx.get(doc(db, 'users', uid)),
-        ...touchedAccountIds.map((accId) => trx.get(doc(db, 'users', uid, 'accounts', accId))),
-      ]);
+      // Phase 2 reads: all touched accounts (still strictly before any writes!)
+      const accountSnaps = await Promise.all(
+        touchedAccountIds.map((accId) => trx.get(doc(db, 'users', uid, 'accounts', accId)))
+      );
 
       const userData = userSnap.exists() ? userSnap.data() : {};
       const profileCur: CurrencyCode = VALID_CURRENCY_SET.has(userData?.currency)
@@ -2129,7 +3114,6 @@ export async function saveBusinessExpense(
           : profileCur;
         const oldConverted = convertCurrency(existing.amount, oldEntryCur, oldAccCur, rates);
         const oldType: BusinessEntryType = existing.type === 'income' ? 'income' : 'expense';
-        // Reverse: if it was income, subtract; if it was expense, add back
         addAccDelta(oldAccountId, oldType === 'income' ? -oldConverted : oldConverted);
       }
 
@@ -2140,19 +3124,104 @@ export async function saveBusinessExpense(
         addAccDelta(cleanAccountId, entryType === 'income' ? newConverted : -newConverted);
       }
 
-      // 3. Apply atomic balance updates to touched accounts
+      // Must touch updatedAt on any account referenced by a transaction write/delete (per Firestore rules)
+      const mustTouchForTx = new Set<string>();
+      if (shouldMirror) {
+        mustTouchForTx.add(cleanAccountId);
+      }
+      if (existingMirrorSnap.exists() && mirrorOldAccId) {
+        mustTouchForTx.add(mirrorOldAccId);
+      }
+
+      // 3. Apply atomic balance / timestamp updates to touched accounts
+      const updatedAccountsMap: Record<string, { balance: number; currency: CurrencyCode }> = {};
       for (const [accId, snap] of accountSnapMap.entries()) {
         const delta = deltas[accId] ?? 0;
-        if (delta === 0) continue;
+        if (delta === 0 && !mustTouchForTx.has(accId)) continue;
         const currentBal = Number(snap.data()?.balance ?? 0);
         const nextBal = Math.round((currentBal + delta) * 10000) / 10000;
+        updatedAccountsMap[accId] = {
+          balance: nextBal,
+          currency: accountCurMap[accId] ?? profileCur,
+        };
         trx.update(snap.ref, {
           balance: nextBal,
           updatedAt: serverTimestamp(),
         });
       }
 
-      // 4. Write the businessExpense document
+      // 4. Sync linked goals whose account changed
+      for (const gSnap of goalSnaps) {
+        if (!gSnap.exists()) continue;
+        const gData = gSnap.data();
+        const linkedAccId = typeof gData.linkedAccountId === 'string' ? gData.linkedAccountId : '';
+        if (!gData.syncWithAccount || !linkedAccId || !updatedAccountsMap[linkedAccId]) continue;
+        const goalCur: CurrencyCode = VALID_CURRENCY_SET.has(gData.currency)
+          ? gData.currency
+          : profileCur;
+        const accInfo = updatedAccountsMap[linkedAccId];
+        const nextSynced = getEffectiveGoalCurrentAmount(
+          {
+            currentAmount: Number(gData.currentAmount ?? 0),
+            currency: goalCur,
+            linkedAccountId: linkedAccId,
+            syncWithAccount: true,
+          },
+          [{ id: linkedAccId, uid, name: '', type: 'checking', currency: accInfo.currency, balance: accInfo.balance, archived: false }],
+          rates,
+          profileCur
+        );
+        trx.update(gSnap.ref, {
+          currentAmount: nextSynced,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      // 5. Mirror to or clean up deterministic main-ledger transaction (btx_${id})
+      if (shouldMirror) {
+        if (mirrorCatSnap && !mirrorCatSnap.exists()) {
+          const defCat = DEFAULT_CATEGORIES.find((c) => c.id === mirrorCatId);
+          trx.set(mirrorCatRef, {
+            uid,
+            name: defCat?.name ?? (entryType === 'income' ? 'Salary' : 'Food & Dining'),
+            type: entryType,
+            color: defCat?.color ?? (entryType === 'income' ? '#34D399' : '#38BDF8'),
+            isDefault: true,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        const mirrorPayload = {
+          uid,
+          type: entryType,
+          amount: roundedAmount,
+          currency: entryCur,
+          categoryId: mirrorCatId,
+          accountId: cleanAccountId,
+          toAccountId: '',
+          recurringId: '',
+          loanId: '',
+          goalId: '',
+          businessEntryId: id,
+          date: data.date,
+          merchant: (data.name.trim() || 'Business Entry').slice(0, 100),
+          notes: data.notes.trim().slice(0, 500),
+          updatedAt: serverTimestamp(),
+        };
+        if (existingMirrorSnap.exists()) {
+          trx.update(mirrorTxRef, mirrorPayload);
+        } else {
+          trx.set(mirrorTxRef, {
+            ...mirrorPayload,
+            createdAt: serverTimestamp(),
+          });
+        }
+      } else if (existingMirrorSnap.exists()) {
+        trx.delete(mirrorTxRef);
+      }
+
+      // 6. Write the businessExpense document
       const ref = doc(db, 'users', uid, 'businessExpenses', id);
       const payload = {
         uid,
@@ -2165,6 +3234,7 @@ export async function saveBusinessExpense(
         category: data.category,
         date: data.date,
         taxDeductible: Boolean(data.taxDeductible),
+        mirrorToLedger: shouldMirror,
         notes: data.notes.trim().slice(0, 300),
         updatedAt: serverTimestamp(),
       };
@@ -2180,14 +3250,27 @@ export async function saveBusinessExpense(
   }
 }
 
-export async function deleteBusinessExpense(uid: string, id: string): Promise<void> {
+export async function deleteBusinessExpense(
+  uid: string,
+  id: string,
+  syncedGoalIds: string[] = []
+): Promise<void> {
   const path = `users/${uid}/businessExpenses/${id}`;
+  const mirrorTxId = `btx_${id}`.slice(0, 128);
+  const cleanSyncedIds = Array.from(new Set(syncedGoalIds.filter(Boolean)));
+
   try {
     await runTransaction(db, async (trx) => {
       const expRef = doc(db, 'users', uid, 'businessExpenses', id);
+      const mirrorTxRef = doc(db, 'users', uid, 'transactions', mirrorTxId);
       const userRef = doc(db, 'users', uid);
 
-      const [userSnap, expSnap] = await Promise.all([trx.get(userRef), trx.get(expRef)]);
+      const [userSnap, expSnap, mirrorSnap, goalSnaps] = await Promise.all([
+        trx.get(userRef),
+        trx.get(expRef),
+        trx.get(mirrorTxRef),
+        Promise.all(cleanSyncedIds.map((gId) => trx.get(doc(db, 'users', uid, 'goals', gId)))),
+      ]);
       if (!expSnap.exists()) {
         return;
       }
@@ -2195,38 +3278,83 @@ export async function deleteBusinessExpense(uid: string, id: string): Promise<vo
       const expData = expSnap.data();
       const linkedAccId =
         typeof expData.accountId === 'string' ? expData.accountId.trim() : '';
+      const mirrorAccId = mirrorSnap.exists()
+        ? String(mirrorSnap.data()?.accountId ?? '').trim()
+        : '';
 
-      if (linkedAccId) {
-        const accRef = doc(db, 'users', uid, 'accounts', linkedAccId);
-        const accSnap = await trx.get(accRef);
-        if (accSnap.exists()) {
-          const userData = userSnap.exists() ? userSnap.data() : {};
-          const profileCur: CurrencyCode = VALID_CURRENCY_SET.has(userData?.currency)
-            ? userData.currency
-            : 'USD';
-          const rates = resolveExchangeRates(userData?.exchangeRates);
+      const touchedAccIds = Array.from(new Set([linkedAccId, mirrorAccId].filter(Boolean)));
+      const accSnaps = await Promise.all(
+        touchedAccIds.map((accId) => trx.get(doc(db, 'users', uid, 'accounts', accId)))
+      );
 
-          const accData = accSnap.data();
-          const accCur: CurrencyCode = VALID_CURRENCY_SET.has(accData.currency)
-            ? accData.currency
-            : profileCur;
+      const userData = userSnap.exists() ? userSnap.data() : {};
+      const profileCur: CurrencyCode = VALID_CURRENCY_SET.has(userData?.currency)
+        ? userData.currency
+        : 'USD';
+      const rates = resolveExchangeRates(userData?.exchangeRates);
+
+      const updatedAccountsMap: Record<string, { balance: number; currency: CurrencyCode }> = {};
+
+      for (let i = 0; i < touchedAccIds.length; i++) {
+        const accId = touchedAccIds[i];
+        const accSnap = accSnaps[i];
+        if (!accId || !accSnap || !accSnap.exists()) continue;
+
+        const accData = accSnap.data();
+        const accCur: CurrencyCode = VALID_CURRENCY_SET.has(accData.currency)
+          ? accData.currency
+          : profileCur;
+
+        let reversalDelta = 0;
+        if (accId === linkedAccId) {
           const expCur: CurrencyCode = VALID_CURRENCY_SET.has(expData.currency)
             ? expData.currency
             : profileCur;
           const expAmt = Number(expData.amount ?? 0);
           const expType: BusinessEntryType = expData.type === 'income' ? 'income' : 'expense';
           const convertedAmt = convertCurrency(expAmt, expCur, accCur, rates);
-          const reversalDelta = expType === 'income' ? -convertedAmt : convertedAmt;
-          const nextBal =
-            Math.round((Number(accData.balance ?? 0) + reversalDelta) * 10000) / 10000;
-
-          trx.update(accRef, {
-            balance: nextBal,
-            updatedAt: serverTimestamp(),
-          });
+          reversalDelta = expType === 'income' ? -convertedAmt : convertedAmt;
         }
+
+        const nextBal =
+          Math.round((Number(accData.balance ?? 0) + reversalDelta) * 10000) / 10000;
+
+        updatedAccountsMap[accId] = { balance: nextBal, currency: accCur };
+        trx.update(accSnap.ref, {
+          balance: nextBal,
+          updatedAt: serverTimestamp(),
+        });
       }
 
+      for (const gSnap of goalSnaps) {
+        if (!gSnap.exists()) continue;
+        const gData = gSnap.data();
+        const linkedGoalAccId = typeof gData.linkedAccountId === 'string' ? gData.linkedAccountId : '';
+        if (!gData.syncWithAccount || !linkedGoalAccId || !updatedAccountsMap[linkedGoalAccId]) continue;
+        const goalCur: CurrencyCode = VALID_CURRENCY_SET.has(gData.currency)
+          ? gData.currency
+          : profileCur;
+        const accInfo = updatedAccountsMap[linkedGoalAccId];
+        const nextSynced = getEffectiveGoalCurrentAmount(
+          {
+            currentAmount: Number(gData.currentAmount ?? 0),
+            currency: goalCur,
+            linkedAccountId: linkedGoalAccId,
+            syncWithAccount: true,
+          },
+          [{ id: linkedGoalAccId, uid, name: '', type: 'checking', currency: accInfo.currency, balance: accInfo.balance, archived: false }],
+          rates,
+          profileCur
+        );
+        trx.update(gSnap.ref, {
+          currentAmount: nextSynced,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (mirrorSnap.exists()) {
+        trx.delete(mirrorTxRef);
+      }
       trx.delete(expRef);
     });
   } catch (error) {

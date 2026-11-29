@@ -20,6 +20,7 @@ import {
   formatNumberInput,
   getCurrencyMeta,
   getTodayISO,
+  isLoanAutoPayEnabled,
   normalizeISODateToMonthDays,
   parseFormattedNumber,
 } from '../utils/finance';
@@ -33,6 +34,7 @@ import {
 } from '../utils/i18n';
 import { ValidationErrors, validateLoanInput } from '../utils/validation';
 import { DebtPayoffSimulator } from './DebtPayoffSimulator';
+import { DatePicker } from './DatePicker';
 
 interface LoansViewProps {
   loans: Loan[];
@@ -77,6 +79,7 @@ export function LoansView({
   const [loanMonthlyRaw, setLoanMonthlyRaw] = useState('');
   const [loanDueDayRaw, setLoanDueDayRaw] = useState('15');
   const [loanAccountId, setLoanAccountId] = useState('');
+  const [loanAutoPay, setLoanAutoPay] = useState(true);
   const [loanNotes, setLoanNotes] = useState('');
   const [loanErrors, setLoanErrors] = useState<ValidationErrors>({});
   const [savingLoan, setSavingLoan] = useState(false);
@@ -131,6 +134,7 @@ export function LoansView({
     setLoanMonthlyRaw('');
     setLoanDueDayRaw('15');
     setLoanAccountId(activeAccounts[0]?.id ?? '');
+    setLoanAutoPay(true);
     setLoanNotes('');
     setLoanErrors({});
     setLoanModalOpen(true);
@@ -147,6 +151,7 @@ export function LoansView({
     setLoanMonthlyRaw(formatNumberInput(loan.monthlyPayment));
     setLoanDueDayRaw(String(loan.dueDay));
     setLoanAccountId(loan.linkedAccountId ?? '');
+    setLoanAutoPay(isLoanAutoPayEnabled(loan));
     setLoanNotes(loan.notes ?? '');
     setLoanErrors({});
     setLoanModalOpen(true);
@@ -184,6 +189,7 @@ export function LoansView({
           dueDay: res.parsedDueDay,
           currency: loanCurrency,
           linkedAccountId: loanAccountId,
+          autoPay: Boolean(loanAutoPay),
           notes: loanNotes.trim(),
         },
         editingLoan
@@ -366,6 +372,22 @@ export function LoansView({
                           <>
                             <span aria-hidden="true">·</span>
                             <span>{linkedAcc.name}</span>
+                          </>
+                        ) : null}
+                        {!isPaidOff && (linkedAcc || isLoanAutoPayEnabled(loan)) ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span
+                              className={
+                                isLoanAutoPayEnabled(loan) && linkedAcc
+                                  ? 'font-medium text-[var(--ger-accent)]'
+                                  : ''
+                              }
+                            >
+                              {isLoanAutoPayEnabled(loan) && linkedAcc
+                                ? tg.autoPayBadge
+                                : tg.manualPaymentBadge}
+                            </span>
                           </>
                         ) : null}
                       </p>
@@ -790,6 +812,31 @@ export function LoansView({
                 </div>
               </div>
 
+              <div className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)]/70 p-3.5 space-y-1.5">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    id="loan-auto-pay"
+                    type="checkbox"
+                    checked={loanAutoPay}
+                    onChange={(e) => setLoanAutoPay(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-[var(--ger-border)] accent-[var(--ger-accent)]"
+                  />
+                  <div className="space-y-1">
+                    <span className="block text-xs font-medium text-[var(--ger-ink)]">
+                      {tg.autoPayLabel}
+                    </span>
+                    <p className="text-[11px] leading-relaxed text-[var(--ger-muted)]">
+                      {tg.autoPayHint}
+                    </p>
+                    {loanAutoPay && !loanAccountId ? (
+                      <p className="text-[11px] font-medium text-[var(--ger-warning)]">
+                        {tAll.subscriptions.autoPayNeedsAccountHint}
+                      </p>
+                    ) : null}
+                  </div>
+                </label>
+              </div>
+
               <div className="flex items-center justify-end gap-3 border-t border-[var(--ger-border)] pt-4">
                 <button
                   type="button"
@@ -881,16 +928,15 @@ export function LoansView({
                   >
                     {tg.paymentDateLabel}
                   </label>
-                  <input
+                  <DatePicker
                     id="loan-pay-date"
-                    type="date"
                     value={paymentDate}
-                    onChange={(e) =>
+                    onChange={(nextIso) =>
                       setPaymentDate(
-                        e.target.value ? normalizeISODateToMonthDays(e.target.value) : ''
+                        nextIso ? normalizeISODateToMonthDays(nextIso) : ''
                       )
                     }
-                    className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] font-num tabular-nums focus:border-[var(--ger-accent)] focus:outline-none"
+                    language={language}
                   />
                 </div>
               </div>

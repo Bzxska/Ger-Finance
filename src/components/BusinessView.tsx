@@ -30,6 +30,7 @@ import {
   saveVenture,
 } from '../services/firestoreService';
 import { businessEntriesToCSV } from '../utils/export';
+import { DatePicker } from './DatePicker';
 import {
   localizeBankName,
   Translations,
@@ -76,6 +77,11 @@ interface BusinessViewProps {
   ventures: BusinessVenture[];
   invoices?: BusinessInvoice[];
   businessExpenses: BusinessExpense[];
+  onSaveBusinessEntry?: (
+    data: Omit<BusinessExpense, 'id' | 'uid'>,
+    existing?: BusinessExpense | null
+  ) => Promise<void>;
+  onDeleteBusinessEntry?: (id: string) => Promise<void>;
   onDeleteVentureWithCleanup?: (ventureId: string, mode: VentureDeleteMode) => Promise<void>;
   t: Translations;
   addToast: (type: 'success' | 'error' | 'info', title: string, message?: string) => void;
@@ -113,6 +119,8 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
   ventures,
   invoices = [],
   businessExpenses,
+  onSaveBusinessEntry,
+  onDeleteBusinessEntry,
   onDeleteVentureWithCleanup,
   t,
   addToast,
@@ -158,6 +166,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
   const [entryCategory, setEntryCategory] = useState<BusinessCategory>('sales');
   const [entryDate, setEntryDate] = useState(new Date().toISOString().slice(0, 10));
   const [entryNotes, setEntryNotes] = useState('');
+  const [entryMirrorToLedger, setEntryMirrorToLedger] = useState(false);
 
   const [pendingDeleteVenture, setPendingDeleteVenture] = useState<BusinessVenture | null>(null);
   const [deletingVentureBusy, setDeletingVentureBusy] = useState(false);
@@ -500,6 +509,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
     setEntryCategory(type === 'income' ? 'sales' : 'software');
     setEntryDate(new Date().toISOString().slice(0, 10));
     setEntryNotes('');
+    setEntryMirrorToLedger(false);
     setIsEntryModalOpen(true);
   };
 
@@ -515,6 +525,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
     setEntryCategory(entry.category);
     setEntryDate(entry.date);
     setEntryNotes(entry.notes);
+    setEntryMirrorToLedger(Boolean(entry.mirrorToLedger && entry.accountId));
     setIsEntryModalOpen(true);
   };
 
@@ -533,24 +544,27 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
     const numericAmount = parseFormattedNumber(entryAmount);
     if (!entryName.trim() || !Number.isFinite(numericAmount) || numericAmount <= 0) return;
 
+    const payload: Omit<BusinessExpense, 'id' | 'uid'> = {
+      ventureId: entryVentureId,
+      type: entryType,
+      accountId: entryAccountId,
+      name: entryName,
+      amount: numericAmount,
+      currency: entryCurrency,
+      category: entryCategory,
+      date: entryDate ? normalizeISODateToMonthDays(entryDate) : new Date().toISOString().slice(0, 10),
+      taxDeductible: false,
+      mirrorToLedger: Boolean(entryMirrorToLedger && entryAccountId),
+      notes: entryNotes,
+    };
+
     setProcessing(true);
     try {
-      await saveBusinessExpense(
-        uid,
-        {
-          ventureId: entryVentureId,
-          type: entryType,
-          accountId: entryAccountId,
-          name: entryName,
-          amount: numericAmount,
-          currency: entryCurrency,
-          category: entryCategory,
-          date: entryDate ? normalizeISODateToMonthDays(entryDate) : new Date().toISOString().slice(0, 10),
-          taxDeductible: false,
-          notes: entryNotes,
-        },
-        editingEntry
-      );
+      if (onSaveBusinessEntry) {
+        await onSaveBusinessEntry(payload, editingEntry);
+      } else {
+        await saveBusinessExpense(uid, payload, editingEntry);
+      }
       const linkedAcc = entryAccountId ? accountMap.get(entryAccountId) : undefined;
       const balanceSyncMsg = linkedAcc
         ? isMn
@@ -584,7 +598,11 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
     const targetEntry = businessExpenses.find((b) => b.id === id);
     const linkedAcc = targetEntry?.accountId ? accountMap.get(targetEntry.accountId) : undefined;
     try {
-      await deleteBusinessExpense(uid, id);
+      if (onDeleteBusinessEntry) {
+        await onDeleteBusinessEntry(id);
+      } else {
+        await deleteBusinessExpense(uid, id);
+      }
       addToast(
         'success',
         isMn ? 'Бүртгэл устгагдлаа' : 'Entry deleted',
@@ -1332,7 +1350,14 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                             {formatShortDate(entry.date)}
                           </td>
                           <td className="py-3 px-4">
-                            <div className="font-medium text-[var(--ger-ink)]">{entry.name}</div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium text-[var(--ger-ink)]">{entry.name}</span>
+                              {entry.mirrorToLedger ? (
+                                <span className="rounded bg-[var(--ger-accent)]/12 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-accent)]">
+                                  {t.business.inMainLedgerBadge}
+                                </span>
+                              ) : null}
+                            </div>
                             {entry.notes && (
                               <div className="text-xs text-[var(--ger-muted)] truncate max-w-xs">
                                 {entry.notes}
@@ -1506,7 +1531,14 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                           {formatShortDate(entry.date)}
                         </td>
                         <td className="p-4">
-                          <div className="font-medium text-[var(--ger-ink)]">{entry.name}</div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-[var(--ger-ink)]">{entry.name}</span>
+                            {entry.mirrorToLedger ? (
+                              <span className="rounded bg-[var(--ger-accent)]/12 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-accent)]">
+                                {t.business.inMainLedgerBadge}
+                              </span>
+                            ) : null}
+                          </div>
                           {entry.notes && (
                             <div className="text-xs text-[var(--ger-muted)] mt-0.5">
                               {entry.notes}
@@ -1625,7 +1657,14 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                           {formatShortDate(inc.date)}
                         </td>
                         <td className="p-4">
-                          <div className="font-medium text-[var(--ger-ink)]">{inc.name}</div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-[var(--ger-ink)]">{inc.name}</span>
+                            {inc.mirrorToLedger ? (
+                              <span className="rounded bg-[var(--ger-accent)]/12 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-accent)]">
+                                {t.business.inMainLedgerBadge}
+                              </span>
+                            ) : null}
+                          </div>
                           {inc.notes && (
                             <div className="text-xs text-[var(--ger-muted)] mt-0.5">
                               {inc.notes}
@@ -1720,7 +1759,14 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                           {formatShortDate(exp.date)}
                         </td>
                         <td className="p-4">
-                          <div className="font-medium text-[var(--ger-ink)]">{exp.name}</div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-[var(--ger-ink)]">{exp.name}</span>
+                            {exp.mirrorToLedger ? (
+                              <span className="rounded bg-[var(--ger-accent)]/12 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-accent)]">
+                                {t.business.inMainLedgerBadge}
+                              </span>
+                            ) : null}
+                          </div>
                           {exp.notes && (
                             <div className="text-xs text-[var(--ger-muted)] mt-0.5">
                               {exp.notes}
@@ -2176,16 +2222,14 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                   <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
                     {t.business.expenseDateLabel}
                   </label>
-                  <input
-                    type="date"
-                    required
+                  <DatePicker
                     value={entryDate}
-                    onChange={(e) =>
+                    onChange={(nextIso) =>
                       setEntryDate(
-                        e.target.value ? normalizeISODateToMonthDays(e.target.value) : ''
+                        nextIso ? normalizeISODateToMonthDays(nextIso) : ''
                       )
                     }
-                    className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm font-num tabular-nums focus:outline-none focus:border-[var(--ger-accent)]"
+                    language={profile.language}
                   />
                   {entryDate ? (
                     (() => {
@@ -2213,7 +2257,13 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                   </label>
                   <select
                     value={entryAccountId}
-                    onChange={(e) => setEntryAccountId(e.target.value)}
+                    onChange={(e) => {
+                      const nextAccId = e.target.value;
+                      setEntryAccountId(nextAccId);
+                      if (!nextAccId) {
+                        setEntryMirrorToLedger(false);
+                      }
+                    }}
                     className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
                   >
                     <option value="">
@@ -2266,6 +2316,28 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                   />
                 </div>
               </div>
+
+              {entryAccountId ? (
+                <div className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)]/70 p-3.5">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      id="business-mirror-ledger"
+                      type="checkbox"
+                      checked={entryMirrorToLedger}
+                      onChange={(e) => setEntryMirrorToLedger(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-[var(--ger-border)] accent-[var(--ger-accent)]"
+                    />
+                    <div className="space-y-1">
+                      <span className="block text-xs font-medium text-[var(--ger-ink)]">
+                        {t.business.mirrorToLedgerLabel}
+                      </span>
+                      <p className="text-[11px] leading-relaxed text-[var(--ger-muted)]">
+                        {t.business.mirrorToLedgerHint}
+                      </p>
+                    </div>
+                  </label>
+                </div>
+              ) : null}
 
               <div className="flex justify-end gap-3 pt-4 border-t border-[var(--ger-border)]">
                 <button

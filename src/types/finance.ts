@@ -78,11 +78,12 @@ export const CURRENCIES: CurrencyMeta[] = [
   { code: 'CNY', symbol: '¥', nameEn: 'Chinese Yuan', nameMn: 'Хятад юань', decimals: 2 },
 ];
 
-export type AccountType = 'checking' | 'savings' | 'credit' | 'cash' | 'investment';
+export type AccountType = 'checking' | 'savings' | 'virtual_card' | 'credit' | 'cash' | 'investment';
 
 export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   checking: 'Checking',
   savings: 'Savings',
+  virtual_card: 'Virtual Card',
   credit: 'Credit Card',
   cash: 'Cash',
   investment: 'Investment',
@@ -95,6 +96,7 @@ export type ViewTab =
   | 'transactions'
   | 'budgets'
   | 'subscriptions'
+  | 'recurring_income'
   | 'goals'
   | 'loans'
   | 'accounts'
@@ -148,6 +150,7 @@ export interface BusinessExpense {
   ventureId: string;
   type?: BusinessEntryType;
   accountId?: string;
+  mirrorToLedger?: boolean;
   name: string;
   amount: number;
   currency: CurrencyCode;
@@ -206,7 +209,8 @@ export interface Category {
   updatedAtMs?: number;
 }
 
-export type RecurringGroup = 'subscriptions' | 'memberships' | 'housing_utilities';
+export type RecurringKind = 'expense' | 'income';
+export type RecurringGroup = 'income' | 'subscriptions' | 'memberships' | 'housing_utilities';
 export type RecurringFrequency = 'monthly' | 'weekly';
 export type RecurringSubtype =
   | 'general'
@@ -216,12 +220,18 @@ export type RecurringSubtype =
   | 'internet'
   | 'phone'
   | 'fitness'
-  | 'software';
+  | 'software'
+  | 'salary'
+  | 'business'
+  | 'freelance'
+  | 'rental'
+  | 'allowance';
 export type PeriodMode = 'weekly' | 'monthly';
 export type DashboardPeriodMode = 'weekly' | 'monthly' | 'yearly' | 'all';
 
 export interface RecurringUtilityPreset {
   subtype: RecurringSubtype;
+  kind?: RecurringKind;
   group: RecurringGroup;
   defaultNameEn: string;
   defaultNameMn: string;
@@ -231,6 +241,7 @@ export interface RecurringUtilityPreset {
 export const RECURRING_PRESETS: RecurringUtilityPreset[] = [
   {
     subtype: 'rent',
+    kind: 'expense',
     group: 'housing_utilities',
     defaultNameEn: 'Rent',
     defaultNameMn: 'Байрны түрээс',
@@ -238,6 +249,7 @@ export const RECURRING_PRESETS: RecurringUtilityPreset[] = [
   },
   {
     subtype: 'electricity',
+    kind: 'expense',
     group: 'housing_utilities',
     defaultNameEn: 'Electricity Bill',
     defaultNameMn: 'Цахилгааны төлбөр',
@@ -245,6 +257,7 @@ export const RECURRING_PRESETS: RecurringUtilityPreset[] = [
   },
   {
     subtype: 'water',
+    kind: 'expense',
     group: 'housing_utilities',
     defaultNameEn: 'Water Bill',
     defaultNameMn: 'Усны төлбөр',
@@ -252,6 +265,7 @@ export const RECURRING_PRESETS: RecurringUtilityPreset[] = [
   },
   {
     subtype: 'internet',
+    kind: 'expense',
     group: 'housing_utilities',
     defaultNameEn: 'Internet Bill',
     defaultNameMn: 'Интернэтийн төлбөр',
@@ -259,6 +273,7 @@ export const RECURRING_PRESETS: RecurringUtilityPreset[] = [
   },
   {
     subtype: 'phone',
+    kind: 'expense',
     group: 'housing_utilities',
     defaultNameEn: 'Phone Bill',
     defaultNameMn: 'Утасны төлбөр',
@@ -266,6 +281,7 @@ export const RECURRING_PRESETS: RecurringUtilityPreset[] = [
   },
   {
     subtype: 'fitness',
+    kind: 'expense',
     group: 'memberships',
     defaultNameEn: 'Gym Membership',
     defaultNameMn: 'Фитнесийн гишүүнчлэл',
@@ -273,10 +289,54 @@ export const RECURRING_PRESETS: RecurringUtilityPreset[] = [
   },
   {
     subtype: 'software',
+    kind: 'expense',
     group: 'subscriptions',
     defaultNameEn: 'Cloud & Software',
     defaultNameMn: 'Програм ба Үүлэн үйлчилгээ',
     defaultCategoryId: 'cat_utilities',
+  },
+];
+
+export const RECURRING_INCOME_PRESETS: RecurringUtilityPreset[] = [
+  {
+    subtype: 'salary',
+    kind: 'income',
+    group: 'income',
+    defaultNameEn: 'Monthly Salary',
+    defaultNameMn: 'Сарын цалин',
+    defaultCategoryId: 'cat_salary',
+  },
+  {
+    subtype: 'business',
+    kind: 'income',
+    group: 'income',
+    defaultNameEn: 'Business Income',
+    defaultNameMn: 'Бизнесийн орлого',
+    defaultCategoryId: 'cat_freelance',
+  },
+  {
+    subtype: 'freelance',
+    kind: 'income',
+    group: 'income',
+    defaultNameEn: 'Freelance Retainer',
+    defaultNameMn: 'Тогтмол гэрээт орлого',
+    defaultCategoryId: 'cat_freelance',
+  },
+  {
+    subtype: 'rental',
+    kind: 'income',
+    group: 'income',
+    defaultNameEn: 'Rental Income',
+    defaultNameMn: 'Түрээсийн орлого',
+    defaultCategoryId: 'cat_investments',
+  },
+  {
+    subtype: 'allowance',
+    kind: 'income',
+    group: 'income',
+    defaultNameEn: 'Stipend / Allowance',
+    defaultNameMn: 'Тэтгэлэг / Нэмэгдэл',
+    defaultCategoryId: 'cat_salary',
   },
 ];
 
@@ -291,6 +351,8 @@ export interface Transaction {
   toAccountId: string;
   recurringId?: string;
   loanId?: string;
+  goalId?: string;
+  businessEntryId?: string;
   date: string; // YYYY-MM-DD
   merchant: string;
   notes: string;
@@ -311,6 +373,7 @@ export interface Subscription {
   id: string;
   uid: string;
   name: string;
+  kind?: RecurringKind; // default 'expense'; 'income' for recurring salary/retainers
   group?: RecurringGroup;
   frequency?: RecurringFrequency;
   subtype?: RecurringSubtype;
@@ -322,6 +385,8 @@ export interface Subscription {
   categoryId: string;
   accountId: string;
   active: boolean;
+  totalMonths?: number; // 0 or undefined = ongoing, 1..120 = fixed monthly cycles
+  autoPay?: boolean; // default true: automatically log transaction on scheduled date
   notes: string;
   createdAtMs?: number;
   updatedAtMs?: number;
@@ -329,6 +394,7 @@ export interface Subscription {
 
 export interface SubscriptionInput {
   name: string;
+  kind?: RecurringKind;
   group: RecurringGroup;
   frequency: RecurringFrequency;
   subtype: RecurringSubtype;
@@ -340,6 +406,8 @@ export interface SubscriptionInput {
   categoryId: string;
   accountId: string;
   active: boolean;
+  totalMonths?: number;
+  autoPay?: boolean;
   notes: string;
 }
 
@@ -355,6 +423,7 @@ export interface Goal {
   currency: CurrencyCode;
   targetDate: string; // YYYY-MM-DD or ''
   linkedAccountId: string;
+  syncWithAccount?: boolean;
   notes: string;
   createdAtMs?: number;
   updatedAtMs?: number;
@@ -368,6 +437,7 @@ export interface GoalInput {
   currency: CurrencyCode;
   targetDate: string;
   linkedAccountId: string;
+  syncWithAccount?: boolean;
   notes: string;
 }
 
@@ -385,6 +455,7 @@ export interface Loan {
   dueDay: number; // 1..31
   currency: CurrencyCode;
   linkedAccountId: string;
+  autoPay?: boolean;
   notes: string;
   createdAtMs?: number;
   updatedAtMs?: number;
@@ -400,6 +471,7 @@ export interface LoanInput {
   dueDay: number;
   currency: CurrencyCode;
   linkedAccountId: string;
+  autoPay?: boolean;
   notes: string;
 }
 
@@ -412,6 +484,8 @@ export interface TransactionInput {
   toAccountId: string;
   recurringId?: string;
   loanId?: string;
+  goalId?: string;
+  businessEntryId?: string;
   date: string;
   merchant: string;
   notes: string;
@@ -423,6 +497,8 @@ export type DateMatchMode = 'on' | 'from';
 export type VentureDeleteMode = 'reassign' | 'delete_entries';
 
 export interface GoalContributionOptions {
+  mode?: 'transfer' | 'expense' | 'adjust';
+  sourceAccountId?: string;
   categoryId?: string;
   dateISO?: string;
   notes?: string;
@@ -505,6 +581,8 @@ export interface BackupPayload {
     toAccountId: string;
     recurringId?: string;
     loanId?: string;
+    goalId?: string;
+    businessEntryId?: string;
     date: string;
     merchant: string;
     notes: string;
@@ -517,6 +595,7 @@ export interface BackupPayload {
   subscriptions?: Array<{
     id: string;
     name: string;
+    kind?: RecurringKind;
     group?: RecurringGroup;
     frequency?: RecurringFrequency;
     subtype?: RecurringSubtype;
@@ -528,6 +607,8 @@ export interface BackupPayload {
     categoryId: string;
     accountId: string;
     active: boolean;
+    totalMonths?: number;
+    autoPay?: boolean;
     notes: string;
   }>;
   goals?: Array<{
@@ -539,6 +620,7 @@ export interface BackupPayload {
     currency: CurrencyCode;
     targetDate: string;
     linkedAccountId: string;
+    syncWithAccount?: boolean;
     notes: string;
   }>;
   loans?: Array<{
@@ -552,6 +634,7 @@ export interface BackupPayload {
     dueDay: number;
     currency: CurrencyCode;
     linkedAccountId: string;
+    autoPay?: boolean;
     notes: string;
   }>;
   ventures?: Array<{
@@ -579,6 +662,7 @@ export interface BackupPayload {
     ventureId: string;
     type?: BusinessEntryType;
     accountId?: string;
+    mirrorToLedger?: boolean;
     name: string;
     amount: number;
     currency: CurrencyCode;

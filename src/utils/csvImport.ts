@@ -1,4 +1,14 @@
-import { Category, CurrencyCode, Transaction, TransactionInput } from '../types/finance';
+import * as XLSX from 'xlsx';
+import {
+  Account,
+  Category,
+  CurrencyCode,
+  Loan,
+  Subscription,
+  Transaction,
+  TransactionInput,
+  TransactionType,
+} from '../types/finance';
 
 export interface ParsedCsvTable {
   delimiter: ',' | ';' | '\t';
@@ -21,15 +31,22 @@ export interface ParsedCsvImportRow {
   rowIndex: number;
   rawDate: string;
   date: string;
-  type: 'income' | 'expense';
+  type: TransactionType;
   amount: number;
   merchant: string;
   notes: string;
   categoryId: string;
+  toAccountId?: string;
+  matchedRecurringId?: string;
+  matchedLoanId?: string;
+  matchReason?: 'recurring' | 'loan' | 'transfer';
   isDuplicate: boolean;
   valid: boolean;
   error?: string;
 }
+
+const HEADER_DETECT_RE =
+  /(date|огноо|amount|дүн|merchant|description|утга|тайлбар|debit|credit|зарлага|орлого|notes|category|ангилал|type|төрөл|reference|payee)/i;
 
 function detectDelimiter(sampleLines: string[]): ',' | ';' | '\t' {
   const candidates: Array<',' | ';' | '\t'> = [',', ';', '\t'];
@@ -116,19 +133,17 @@ export function parseCSVText(rawText: string): ParsedCsvTable {
     return { delimiter, headers: [], rows: [] };
   }
 
-  // If the first row looks like a header label row, use it as headers; otherwise generate Column 1..N
-  const firstRow = parsedRows[0];
-  const looksLikeHeader = firstRow.some((cell) =>
-    /(date|огноо|amount|дүн|merchant|description|утга|тайлбар|debit|credit|зарлага|орлого|notes|category|ангилал|type|төрөл|reference|payee)/i.test(
-      cell
-    )
-  );
+  // Scan the first 12 non-empty rows for a recognizable header row (skips bank metadata banners)
+  const headerIdx = parsedRows
+    .slice(0, 12)
+    .findIndex((row) => row.some((cell) => HEADER_DETECT_RE.test(cell)));
 
-  if (looksLikeHeader) {
+  if (headerIdx >= 0) {
+    const headerRow = parsedRows[headerIdx];
     return {
       delimiter,
-      headers: firstRow.map((h, idx) => h || `Column ${idx + 1}`),
-      rows: parsedRows.slice(1),
+      headers: headerRow.map((h, idx) => h || `Column ${idx + 1}`),
+      rows: parsedRows.slice(headerIdx + 1),
     };
   }
 
@@ -137,6 +152,65 @@ export function parseCSVText(rawText: string): ParsedCsvTable {
     delimiter,
     headers: Array.from({ length: maxCols }, (_, idx) => `Column ${idx + 1}`),
     rows: parsedRows,
+  };
+}
+
+function normalizeSpreadsheetCell(cell: unknown): string {
+  if (cell === null || cell === undefined) return '';
+  if (cell instanceof Date && !Number.isNaN(cell.getTime())) {
+    const y = cell.getUTCFullYear();
+    const m = String(cell.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(cell.getUTCDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  return String(cell).trim();
+}
+
+export function parseSpreadsheetBufferToTable(buffer: ArrayBuffer): ParsedCsvTable {
+  const wb = XLSX.read(buffer, { type: 'array', cellDates: true });
+  const firstSheetName = wb.SheetNames[0];
+  if (!firstSheetName) {
+    return { delimiter: ',', headers: [], rows: [] };
+  }
+  const ws = wb.Sheets[firstSheetName];
+  if (!ws) {
+    return { delimiter: ',', headers: [], rows: [] };
+  }
+  const rawMatrix = XLSX.utils.sheet_to_json<unknown[]>(ws, {
+    header: 1,
+    raw: true,
+    defval: '',
+  });
+  const cleanedRows = rawMatrix
+    .map((row) => (Array.isArray(row) ? row.map(normalizeSpreadsheetCell) : []))
+    .filter((row) => row.some((cell) => cell.length > 0));
+
+  if (cleanedRows.length === 0) {
+    return { delimiter: ',', headers: [], rows: [] };
+  }
+
+  const headerIdx = cleanedRows
+    .slice(0, 12)
+    .findIndex((row) => row.some((cell) => HEADER_DETECT_RE.test(cell)));
+
+  if (headerIdx >= 0) {
+    const headerRow = cleanedRows[headerIdx];
+    const width = headerRow.length;
+    const dataRows = cleanedRows
+      .slice(headerIdx + 1)
+      .map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ''));
+    return {
+      delimiter: ',',
+      headers: headerRow.map((h, idx) => h || `Column ${idx + 1}`),
+      rows: dataRows,
+    };
+  }
+
+  const maxCols = cleanedRows.reduce((max, r) => Math.max(max, r.length), 0);
+  return {
+    delimiter: ',',
+    headers: Array.from({ length: maxCols }, (_, idx) => `Column ${idx + 1}`),
+    rows: cleanedRows.map((r) => Array.from({ length: maxCols }, (_, i) => r[i] ?? '')),
   };
 }
 
@@ -201,12 +275,13 @@ export function normalizeCsvDate(raw: string): string | null {
     return isValidCalendarYMD(y, m, d) ? `${y}-${pad2(m)}-${pad2(d)}` : null;
   }
 
-  // DD.MM.YYYY or DD/MM/YYYY or MM/DD/YYYY
-  const dmy = cleaned.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  // DD.MM.YYYY or DD/MM/YYYY or MM/DD/YYYY (also supports 2-digit YY -> 20YY)
+  const dmy = cleaned.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})$/);
   if (dmy) {
     const a = Number(dmy[1]);
     const b = Number(dmy[2]);
-    const y = Number(dmy[3]);
+    const rawYear = Number(dmy[3]);
+    const y = dmy[3].length === 2 ? 2000 + rawYear : rawYear;
     // Dot-separated is almost always DD.MM.YYYY (Khan Bank / European / MN)
     if (cleaned.includes('.') || a > 12) {
       if (isValidCalendarYMD(y, b, a)) return `${y}-${pad2(b)}-${pad2(a)}`;
@@ -352,8 +427,20 @@ export function buildImportPreviewRows(params: {
   accountCurrency: CurrencyCode;
   categories: Category[];
   existingTransactions: Transaction[];
+  subscriptions?: Subscription[];
+  loans?: Loan[];
+  accounts?: Account[];
 }): ParsedCsvImportRow[] {
-  const { rows, mapping, accountId, categories, existingTransactions } = params;
+  const {
+    rows,
+    mapping,
+    accountId,
+    categories,
+    existingTransactions,
+    subscriptions = [],
+    loans = [],
+    accounts = [],
+  } = params;
 
   const existingSignatures = existingTransactions.map((tx) => ({
     date: tx.date,
@@ -363,6 +450,15 @@ export function buildImportPreviewRows(params: {
     merchantLower: tx.merchant.trim().toLowerCase(),
   }));
 
+  const activeExpenseSubs = subscriptions.filter(
+    (s) => s.active && s.kind !== 'income' && s.group !== 'income'
+  );
+  const activeIncomeSubs = subscriptions.filter(
+    (s) => s.active && (s.kind === 'income' || s.group === 'income')
+  );
+  const activeLoans = loans.filter((l) => l.remainingBalance > 0);
+  const otherAccounts = accounts.filter((a) => !a.archived && a.id !== accountId);
+
   return rows.map((row, idx) => {
     const rawDate = row[mapping.dateCol] ?? '';
     const date = normalizeCsvDate(rawDate);
@@ -371,17 +467,17 @@ export function buildImportPreviewRows(params: {
     const rawCategory = mapping.categoryCol >= 0 ? (row[mapping.categoryCol] ?? '').trim() : '';
     const rawType = mapping.typeCol >= 0 ? (row[mapping.typeCol] ?? '').trim().toLowerCase() : '';
 
-    let txType: 'income' | 'expense' = 'expense';
+    let baseType: 'income' | 'expense' = 'expense';
     let resolvedAmount: number | null = null;
 
     if (mapping.debitCol >= 0 || mapping.creditCol >= 0) {
       const debitVal = mapping.debitCol >= 0 ? parseCsvAmount(row[mapping.debitCol] ?? '') : null;
       const creditVal = mapping.creditCol >= 0 ? parseCsvAmount(row[mapping.creditCol] ?? '') : null;
       if (creditVal !== null && Math.abs(creditVal) > 0 && (!debitVal || Math.abs(debitVal) === 0)) {
-        txType = 'income';
+        baseType = 'income';
         resolvedAmount = Math.abs(creditVal);
       } else if (debitVal !== null && Math.abs(debitVal) > 0) {
-        txType = 'expense';
+        baseType = 'expense';
         resolvedAmount = Math.abs(debitVal);
       }
     }
@@ -390,11 +486,11 @@ export function buildImportPreviewRows(params: {
       const amtVal = parseCsvAmount(row[mapping.amountCol] ?? '');
       if (amtVal !== null && amtVal !== 0) {
         if (/(income|credit|cr|deposit|орлого|\+)/i.test(rawType)) {
-          txType = 'income';
+          baseType = 'income';
         } else if (/(expense|debit|dr|withdrawal|зарлага|-)/i.test(rawType)) {
-          txType = 'expense';
+          baseType = 'expense';
         } else {
-          txType = amtVal > 0 ? 'income' : 'expense';
+          baseType = amtVal > 0 ? 'income' : 'expense';
         }
         resolvedAmount = Math.abs(amtVal);
       }
@@ -405,11 +501,11 @@ export function buildImportPreviewRows(params: {
         rowIndex: idx,
         rawDate,
         date: '',
-        type: txType,
+        type: baseType,
         amount: resolvedAmount ?? 0,
         merchant: rawMerchant || 'Bank Entry',
         notes: rawNotes,
-        categoryId: suggestCategoryId(rawMerchant, rawNotes, txType, categories, rawCategory),
+        categoryId: suggestCategoryId(rawMerchant, rawNotes, baseType, categories, rawCategory),
         isDuplicate: false,
         valid: false,
         error: 'Invalid date',
@@ -421,11 +517,11 @@ export function buildImportPreviewRows(params: {
         rowIndex: idx,
         rawDate,
         date,
-        type: txType,
+        type: baseType,
         amount: 0,
         merchant: rawMerchant || 'Bank Entry',
         notes: rawNotes,
-        categoryId: suggestCategoryId(rawMerchant, rawNotes, txType, categories, rawCategory),
+        categoryId: suggestCategoryId(rawMerchant, rawNotes, baseType, categories, rawCategory),
         isDuplicate: false,
         valid: false,
         error: 'Invalid amount',
@@ -434,12 +530,82 @@ export function buildImportPreviewRows(params: {
 
     const merchant = (rawMerchant || rawNotes || 'Bank Transaction').slice(0, 100);
     const merchantLower = merchant.toLowerCase();
+    const hay = `${merchant} ${rawNotes}`.toLowerCase();
+    const hayDigits = hay.replace(/\D/g, '');
     const roundedCents = Math.round(resolvedAmount * 100);
+
+    let finalType: TransactionType = baseType;
+    let suggestedCategoryId = suggestCategoryId(merchant, rawNotes, baseType, categories, rawCategory);
+    let toAccountId = '';
+    let matchedRecurringId = '';
+    let matchedLoanId = '';
+    let matchReason: ParsedCsvImportRow['matchReason'] = undefined;
+
+    if (baseType === 'expense') {
+      // 1) Check internal transfer between own accounts (e.g., own account number suffix or explicit transfer to own account name)
+      const hasTransferHint = /(transfer|шилжүүл|өөрийн|internal|top.?up|deposit to|savings)/i.test(hay);
+      const matchedDestAcc = otherAccounts.find((acc) => {
+        const cleanDigits = (acc.accountNumber ?? '').replace(/\D/g, '');
+        if (cleanDigits.length >= 4 && hayDigits.includes(cleanDigits.slice(-4))) {
+          return true;
+        }
+        const nameNorm = acc.name.trim().toLowerCase();
+        return hasTransferHint && nameNorm.length >= 3 && hay.includes(nameNorm);
+      });
+
+      if (matchedDestAcc) {
+        finalType = 'transfer';
+        toAccountId = matchedDestAcc.id;
+        suggestedCategoryId = 'transfer';
+        matchReason = 'transfer';
+      } else {
+        // 2) Match active Loan
+        const matchedLoan = activeLoans.find((l) => {
+          const loanName = l.name.trim().toLowerCase();
+          return loanName.length >= 3 && hay.includes(loanName);
+        });
+        if (matchedLoan) {
+          matchedLoanId = matchedLoan.id;
+          matchReason = 'loan';
+        } else {
+          // 3) Match active recurring expense
+          const matchedSub = activeExpenseSubs.find((s) => {
+            const subName = s.name.trim().toLowerCase();
+            return subName.length >= 3 && hay.includes(subName);
+          });
+          if (matchedSub) {
+            matchedRecurringId = matchedSub.id;
+            matchReason = 'recurring';
+            if (
+              matchedSub.categoryId &&
+              categories.some((c) => c.id === matchedSub.categoryId && c.type === 'expense')
+            ) {
+              suggestedCategoryId = matchedSub.categoryId;
+            }
+          }
+        }
+      }
+    } else if (baseType === 'income') {
+      const matchedIncomeSub = activeIncomeSubs.find((s) => {
+        const subName = s.name.trim().toLowerCase();
+        return subName.length >= 3 && hay.includes(subName);
+      });
+      if (matchedIncomeSub) {
+        matchedRecurringId = matchedIncomeSub.id;
+        matchReason = 'recurring';
+        if (
+          matchedIncomeSub.categoryId &&
+          categories.some((c) => c.id === matchedIncomeSub.categoryId && c.type === 'income')
+        ) {
+          suggestedCategoryId = matchedIncomeSub.categoryId;
+        }
+      }
+    }
 
     const isDuplicate = existingSignatures.some(
       (sig) =>
         sig.date === date &&
-        sig.type === txType &&
+        (sig.type === finalType || sig.type === baseType) &&
         Math.abs(sig.amount - roundedCents) <= 1 &&
         (sig.accountId === accountId ||
           (sig.merchantLower.length >= 3 &&
@@ -451,11 +617,15 @@ export function buildImportPreviewRows(params: {
       rowIndex: idx,
       rawDate,
       date,
-      type: txType,
+      type: finalType,
       amount: Math.round(resolvedAmount * 10000) / 10000,
       merchant,
       notes: rawNotes.slice(0, 500),
-      categoryId: suggestCategoryId(merchant, rawNotes, txType, categories, rawCategory),
+      categoryId: suggestedCategoryId,
+      toAccountId: toAccountId || undefined,
+      matchedRecurringId: matchedRecurringId || undefined,
+      matchedLoanId: matchedLoanId || undefined,
+      matchReason,
       isDuplicate,
       valid: true,
     };
@@ -473,9 +643,12 @@ export function previewRowsToTransactionInputs(
       type: r.type,
       amount: r.amount,
       currency: accountCurrency,
-      categoryId: r.categoryId,
+      categoryId: r.type === 'transfer' && r.toAccountId ? 'transfer' : r.categoryId,
       accountId,
-      toAccountId: '',
+      toAccountId: r.type === 'transfer' ? (r.toAccountId ?? '') : '',
+      recurringId:
+        r.type === 'expense' || r.type === 'income' ? r.matchedRecurringId : undefined,
+      loanId: r.type === 'expense' ? r.matchedLoanId : undefined,
       date: r.date,
       merchant: r.merchant,
       notes: r.notes,

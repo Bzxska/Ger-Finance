@@ -13,6 +13,7 @@ import {
   Sparkles,
   Sun,
   Target,
+  TrendingUp,
 } from 'lucide-react';
 import { LanguageCode, ThemeMode, ViewTab } from '../types/finance';
 import { getTranslations } from '../utils/i18n';
@@ -72,6 +73,12 @@ export function SidebarLayout({
       label: t.nav.subscriptions,
       shortLabel: t.nav.mobileSubscriptions,
       icon: CalendarClock,
+    },
+    {
+      id: 'recurring_income',
+      label: t.nav.recurringIncome,
+      shortLabel: t.nav.mobileRecurringIncome,
+      icon: TrendingUp,
     },
     {
       id: 'goals',

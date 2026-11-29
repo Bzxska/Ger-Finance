@@ -19,6 +19,7 @@ import {
   formatDisplayDate,
   formatNumberInput,
   getCurrencyMeta,
+  getEffectiveGoalCurrentAmount,
   getTodayISO,
   normalizeISODateToMonthDays,
   parseFormattedNumber,
@@ -31,6 +32,7 @@ import {
   localizeGoalCategory,
 } from '../utils/i18n';
 import { ValidationErrors, validateGoalInput } from '../utils/validation';
+import { DatePicker } from './DatePicker';
 
 interface GoalsViewProps {
   goals: Goal[];
@@ -71,12 +73,14 @@ export function GoalsView({
   const [goalCurrentRaw, setGoalCurrentRaw] = useState('0');
   const [goalTargetDate, setGoalTargetDate] = useState('');
   const [goalAccountId, setGoalAccountId] = useState('');
+  const [goalSyncWithAccount, setGoalSyncWithAccount] = useState(false);
   const [goalNotes, setGoalNotes] = useState('');
   const [goalErrors, setGoalErrors] = useState<ValidationErrors>({});
   const [savingGoal, setSavingGoal] = useState(false);
 
   // Contribute Modal State
   const [contribGoal, setContribGoal] = useState<Goal | null>(null);
+  const [contribMode, setContribMode] = useState<'transfer' | 'expense' | 'adjust'>('transfer');
   const [contribAmountRaw, setContribAmountRaw] = useState('');
   const [contribAccountId, setContribAccountId] = useState('');
   const [contribDateISO, setContribDateISO] = useState(() => getTodayISO());
@@ -104,7 +108,14 @@ export function GoalsView({
   }, [goalModalOpen, contribGoal, savingGoal, savingContrib]);
 
   const totalGoalSaved = goals.reduce(
-    (sum, g) => sum + convertCurrency(g.currentAmount, g.currency, currency, exchangeRates),
+    (sum, g) =>
+      sum +
+      convertCurrency(
+        getEffectiveGoalCurrentAmount(g, accounts, exchangeRates, currency),
+        g.currency,
+        currency,
+        exchangeRates
+      ),
     0
   );
   const totalGoalTargets = goals.reduce(
@@ -121,6 +132,7 @@ export function GoalsView({
     setGoalCurrentRaw('0');
     setGoalTargetDate('');
     setGoalAccountId(activeAccounts[0]?.id ?? '');
+    setGoalSyncWithAccount(false);
     setGoalNotes('');
     setGoalErrors({});
     setGoalModalOpen(true);
@@ -135,6 +147,7 @@ export function GoalsView({
     setGoalCurrentRaw(formatNumberInput(goal.currentAmount));
     setGoalTargetDate(goal.targetDate ?? '');
     setGoalAccountId(goal.linkedAccountId ?? '');
+    setGoalSyncWithAccount(Boolean(goal.syncWithAccount && goal.linkedAccountId));
     setGoalNotes(goal.notes ?? '');
     setGoalErrors({});
     setGoalModalOpen(true);
@@ -145,12 +158,26 @@ export function GoalsView({
     const normalizedTargetDate = goalTargetDate
       ? normalizeISODateToMonthDays(goalTargetDate)
       : '';
+    const syncedFlag = Boolean(goalSyncWithAccount && goalAccountId);
+    const syncedCurrentVal = syncedFlag
+      ? getEffectiveGoalCurrentAmount(
+          {
+            currentAmount: 0,
+            currency: goalCurrency,
+            linkedAccountId: goalAccountId,
+            syncWithAccount: true,
+          },
+          accounts,
+          exchangeRates,
+          currency
+        )
+      : 0;
     const res = validateGoalInput(
       {
         name: goalName,
         category: goalCategory,
         targetAmountRaw: goalTargetRaw,
-        currentAmountRaw: goalCurrentRaw,
+        currentAmountRaw: syncedFlag ? String(syncedCurrentVal) : goalCurrentRaw,
         targetDate: normalizedTargetDate,
         notes: goalNotes,
       },
@@ -167,10 +194,11 @@ export function GoalsView({
           name: goalName.trim(),
           category: goalCategory,
           targetAmount: res.parsedTarget,
-          currentAmount: res.parsedCurrent,
+          currentAmount: syncedFlag ? syncedCurrentVal : res.parsedCurrent,
           currency: goalCurrency,
           targetDate: normalizedTargetDate,
           linkedAccountId: goalAccountId,
+          syncWithAccount: syncedFlag,
           notes: goalNotes.trim(),
         },
         editingGoal
@@ -182,13 +210,29 @@ export function GoalsView({
   };
 
   const openContribModal = (goal: Goal) => {
-    setContribGoal(goal);
-    setContribAmountRaw('');
-    setContribAccountId(
+    const hasLinkedActive = Boolean(
       goal.linkedAccountId && activeAccounts.some((a) => a.id === goal.linkedAccountId)
-        ? goal.linkedAccountId
-        : ''
     );
+    const fundingCandidates = activeAccounts.filter(
+      (a) => !hasLinkedActive || a.id !== goal.linkedAccountId
+    );
+    const defaultMode: 'transfer' | 'expense' | 'adjust' =
+      hasLinkedActive && fundingCandidates.length > 0
+        ? 'transfer'
+        : activeAccounts.length > 0
+          ? 'expense'
+          : 'adjust';
+    const defaultSourceId =
+      defaultMode === 'transfer'
+        ? fundingCandidates[0]?.id ?? ''
+        : defaultMode === 'expense'
+          ? (hasLinkedActive ? goal.linkedAccountId : activeAccounts[0]?.id ?? '')
+          : '';
+
+    setContribGoal(goal);
+    setContribMode(defaultMode);
+    setContribAmountRaw('');
+    setContribAccountId(defaultSourceId);
     setContribDateISO(getTodayISO());
     const defaultCat =
       expenseCategories.find((c) => c.id === 'cat_housing')?.id ??
@@ -210,19 +254,23 @@ export function GoalsView({
       setContribError(tAll.validation.amountMax);
       return;
     }
+    if (contribMode !== 'adjust' && !contribAccountId) {
+      setContribError(tAll.validation.selectAccount);
+      return;
+    }
     setSavingContrib(true);
     try {
       await onContributeToGoal(
         contribGoal,
         amt,
-        contribAccountId || undefined,
-        contribAccountId
-          ? {
-              dateISO: contribDateISO ? normalizeISODateToMonthDays(contribDateISO) : getTodayISO(),
-              categoryId: contribCategoryId || 'cat_housing',
-              notes: contribGoal.name,
-            }
-          : undefined
+        contribMode === 'adjust' ? undefined : contribAccountId || undefined,
+        {
+          mode: contribMode,
+          sourceAccountId: contribMode === 'adjust' ? undefined : contribAccountId || undefined,
+          dateISO: contribDateISO ? normalizeISODateToMonthDays(contribDateISO) : getTodayISO(),
+          categoryId: contribMode === 'expense' ? contribCategoryId || 'cat_housing' : 'transfer',
+          notes: contribGoal.name,
+        }
       );
       setContribGoal(null);
     } finally {
@@ -294,15 +342,22 @@ export function GoalsView({
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {goals.map((goal) => {
+            const effectiveCurrent = getEffectiveGoalCurrentAmount(
+              goal,
+              accounts,
+              exchangeRates,
+              currency
+            );
             const pct =
               goal.targetAmount > 0
-                ? Math.min(100, Math.max(0, (goal.currentAmount / goal.targetAmount) * 100))
+                ? Math.min(100, Math.max(0, (effectiveCurrent / goal.targetAmount) * 100))
                 : 0;
-            const isCompleted = goal.currentAmount >= goal.targetAmount;
-            const remainingAmt = Math.max(0, goal.targetAmount - goal.currentAmount);
+            const isCompleted = effectiveCurrent >= goal.targetAmount;
+            const remainingAmt = Math.max(0, goal.targetAmount - effectiveCurrent);
             const linkedAcc = goal.linkedAccountId ? accountMap.get(goal.linkedAccountId) : undefined;
+            const isSynced = Boolean(goal.syncWithAccount && linkedAcc);
             const convertedCurrent = convertCurrency(
-              goal.currentAmount,
+              effectiveCurrent,
               goal.currency,
               currency,
               exchangeRates
@@ -334,6 +389,14 @@ export function GoalsView({
                         <>
                           <span aria-hidden="true">·</span>
                           <span>{linkedAcc.name}</span>
+                        </>
+                      ) : null}
+                      {isSynced ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-medium text-[var(--ger-accent)]">
+                            {tg.syncedBadge}
+                          </span>
                         </>
                       ) : null}
                       {isCompleted ? (
@@ -371,7 +434,7 @@ export function GoalsView({
                   <div className="flex items-baseline justify-between gap-2 font-num tabular-nums">
                     <div>
                       <span className="text-xl font-semibold text-[var(--ger-ink)]">
-                        {formatCurrency(goal.currentAmount, goal.currency)}
+                        {formatCurrency(effectiveCurrent, goal.currency)}
                       </span>
                       <span className="ml-1.5 text-xs text-[var(--ger-muted)]">
                         / {formatCurrency(goal.targetAmount, goal.currency)}
@@ -585,20 +648,39 @@ export function GoalsView({
                   >
                     {tg.currentAmountLabel(goalCurMeta.code)}
                   </label>
-                  <div className="relative">
-                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-[var(--ger-muted)] font-num">
-                      {goalCurMeta.symbol}
-                    </span>
-                    <input
-                      id="goal-current"
-                      type="text"
-                      inputMode="decimal"
-                      value={goalCurrentRaw}
-                      onChange={(e) => setGoalCurrentRaw(formatNumberInput(e.target.value))}
-                      placeholder="0"
-                      className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] py-2.5 pl-9 pr-3 text-sm text-[var(--ger-ink)] font-num tabular-nums focus:border-[var(--ger-accent)] focus:outline-none"
-                    />
-                  </div>
+                  {goalSyncWithAccount && goalAccountId ? (
+                    <div className="rounded-lg border border-[var(--ger-accent)]/40 bg-[var(--ger-accent)]/10 px-3 py-2.5 text-sm font-semibold text-[var(--ger-accent)] font-num tabular-nums">
+                      {formatCurrency(
+                        getEffectiveGoalCurrentAmount(
+                          {
+                            currentAmount: 0,
+                            currency: goalCurrency,
+                            linkedAccountId: goalAccountId,
+                            syncWithAccount: true,
+                          },
+                          accounts,
+                          exchangeRates,
+                          currency
+                        ),
+                        goalCurrency
+                      )}
+                    </div>
+                  ) : (
+                    <div className="relative">
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-[var(--ger-muted)] font-num">
+                        {goalCurMeta.symbol}
+                      </span>
+                      <input
+                        id="goal-current"
+                        type="text"
+                        inputMode="decimal"
+                        value={goalCurrentRaw}
+                        onChange={(e) => setGoalCurrentRaw(formatNumberInput(e.target.value))}
+                        placeholder="0"
+                        className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] py-2.5 pl-9 pr-3 text-sm text-[var(--ger-ink)] font-num tabular-nums focus:border-[var(--ger-accent)] focus:outline-none"
+                      />
+                    </div>
+                  )}
                   {goalErrors.currentAmount ? (
                     <p className="mt-1 text-xs text-[var(--ger-negative)]">{goalErrors.currentAmount}</p>
                   ) : null}
@@ -613,16 +695,16 @@ export function GoalsView({
                   >
                     {tg.targetDateOptionalLabel}
                   </label>
-                  <input
+                  <DatePicker
                     id="goal-target-date"
-                    type="date"
                     value={goalTargetDate}
-                    onChange={(e) =>
+                    onChange={(nextIso) =>
                       setGoalTargetDate(
-                        e.target.value ? normalizeISODateToMonthDays(e.target.value) : ''
+                        nextIso ? normalizeISODateToMonthDays(nextIso) : ''
                       )
                     }
-                    className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] font-num tabular-nums focus:border-[var(--ger-accent)] focus:outline-none"
+                    language={language}
+                    clearable
                   />
                   {goalTargetDate ? (
                     (() => {
@@ -662,7 +744,13 @@ export function GoalsView({
                   <select
                     id="goal-account"
                     value={goalAccountId}
-                    onChange={(e) => setGoalAccountId(e.target.value)}
+                    onChange={(e) => {
+                      const nextAccId = e.target.value;
+                      setGoalAccountId(nextAccId);
+                      if (!nextAccId) {
+                        setGoalSyncWithAccount(false);
+                      }
+                    }}
                     className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
                   >
                     <option value="">{tAll.subscriptions.noneOption}</option>
@@ -674,6 +762,28 @@ export function GoalsView({
                   </select>
                 </div>
               </div>
+
+              {goalAccountId ? (
+                <div className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)]/70 p-3.5">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      id="goal-sync-account"
+                      type="checkbox"
+                      checked={goalSyncWithAccount}
+                      onChange={(e) => setGoalSyncWithAccount(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-[var(--ger-border)] accent-[var(--ger-accent)]"
+                    />
+                    <div className="space-y-1">
+                      <span className="block text-xs font-medium text-[var(--ger-ink)]">
+                        {tg.syncWithAccountLabel}
+                      </span>
+                      <p className="text-[11px] leading-relaxed text-[var(--ger-muted)]">
+                        {tg.syncWithAccountHint}
+                      </p>
+                    </div>
+                  </label>
+                </div>
+              ) : null}
 
               <div>
                 <label
@@ -773,96 +883,174 @@ export function GoalsView({
                 ) : null}
               </div>
 
-              <div>
-                <label
-                  htmlFor="contrib-account"
-                  className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5"
-                >
-                  {tg.deductFromAccountLabel}
-                </label>
-                <select
-                  id="contrib-account"
-                  value={contribAccountId}
-                  onChange={(e) => setContribAccountId(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
-                >
-                  <option value="">{tg.directAdjustOption}</option>
-                  {activeAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.name} ({acc.currency ?? currency})
-                    </option>
-                  ))}
-                </select>
-                {showContribFx && contribAccount ? (
-                  <p className="mt-1.5 text-xs text-[var(--ger-accent)] font-num tabular-nums">
-                    {tAll.accounts.convertedApprox(
-                      formatCurrency(
-                        convertCurrency(
-                          contribAmtNum,
-                          contribGoal.currency,
-                          contribAccount.currency ?? currency,
-                          exchangeRates
-                        ),
-                        contribAccount.currency ?? currency
-                      )
-                    )}{' '}
-                    ({contribAccount.name})
-                  </p>
-                ) : null}
-              </div>
+              {(() => {
+                const linkedGoalAcc = contribGoal.linkedAccountId
+                  ? accountMap.get(contribGoal.linkedAccountId)
+                  : undefined;
+                const transferSourceOptions = activeAccounts.filter(
+                  (a) => !contribGoal.linkedAccountId || a.id !== contribGoal.linkedAccountId
+                );
+                const canTransfer = Boolean(
+                  linkedGoalAcc && !linkedGoalAcc.archived && transferSourceOptions.length > 0
+                );
+                const canExpense = activeAccounts.length > 0;
+                const accountChoices =
+                  contribMode === 'transfer' ? transferSourceOptions : activeAccounts;
 
-              {contribAccountId ? (
-                <div className="space-y-3 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)]/50 p-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                return (
+                  <>
                     <div>
-                      <label
-                        htmlFor="contrib-date"
-                        className="block text-[11px] font-medium text-[var(--ger-muted)] mb-1"
-                      >
-                        {tAll.txModal.dateLabel}
-                      </label>
-                      <input
-                        id="contrib-date"
-                        type="date"
-                        value={contribDateISO}
-                        onChange={(e) =>
-                          setContribDateISO(
-                            e.target.value ? normalizeISODateToMonthDays(e.target.value) : getTodayISO()
-                          )
-                        }
-                        className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)] px-2.5 py-2 text-xs text-[var(--ger-ink)] font-num tabular-nums focus:border-[var(--ger-accent)] focus:outline-none"
-                      />
-                    </div>
-                    {expenseCategories.length > 0 ? (
-                      <div>
-                        <label
-                          htmlFor="contrib-category"
-                          className="block text-[11px] font-medium text-[var(--ger-muted)] mb-1"
-                        >
-                          {tAll.txModal.category}
-                        </label>
-                        <select
-                          id="contrib-category"
-                          value={contribCategoryId}
-                          onChange={(e) => setContribCategoryId(e.target.value)}
-                          className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)] px-2.5 py-2 text-xs text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
-                        >
-                          {expenseCategories.map((cat) => (
-                            <option key={cat.id} value={cat.id}>
-                              {localizeCategoryName(cat, language)}
-                            </option>
-                          ))}
-                        </select>
+                      <span className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
+                        {tg.contribModeLabel}
+                      </span>
+                      <div className="grid grid-cols-1 gap-1.5 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1">
+                        {(
+                          [
+                            { id: 'transfer', label: tg.contribModeTransfer, disabled: !canTransfer },
+                            { id: 'expense', label: tg.contribModeExpense, disabled: !canExpense },
+                            { id: 'adjust', label: tg.contribModeAdjust, disabled: false },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={opt.disabled}
+                            onClick={() => {
+                              setContribMode(opt.id);
+                              setContribError('');
+                              if (opt.id === 'transfer') {
+                                setContribAccountId(transferSourceOptions[0]?.id ?? '');
+                              } else if (opt.id === 'expense') {
+                                const stillValid = activeAccounts.some(
+                                  (a) => a.id === contribAccountId
+                                );
+                                if (!stillValid) {
+                                  setContribAccountId(activeAccounts[0]?.id ?? '');
+                                }
+                              }
+                            }}
+                            className={`rounded-md px-3 py-2 text-left text-xs font-medium transition-colors disabled:opacity-40 ${
+                              contribMode === opt.id
+                                ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
+                                : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
                       </div>
+                    </div>
+
+                    {contribMode !== 'adjust' ? (
+                      <>
+                        <div>
+                          <label
+                            htmlFor="contrib-account"
+                            className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5"
+                          >
+                            {contribMode === 'transfer'
+                              ? tg.contribSourceAccountLabel
+                              : tg.deductFromAccountLabel}
+                          </label>
+                          <select
+                            id="contrib-account"
+                            value={contribAccountId}
+                            onChange={(e) => {
+                              setContribAccountId(e.target.value);
+                              setContribError('');
+                            }}
+                            className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+                          >
+                            {accountChoices.map((acc) => (
+                              <option key={acc.id} value={acc.id}>
+                                {acc.name} ({acc.currency ?? currency})
+                              </option>
+                            ))}
+                          </select>
+                          {showContribFx && contribAccount ? (
+                            <p className="mt-1.5 text-xs text-[var(--ger-accent)] font-num tabular-nums">
+                              {tAll.accounts.convertedApprox(
+                                formatCurrency(
+                                  convertCurrency(
+                                    contribAmtNum,
+                                    contribGoal.currency,
+                                    contribAccount.currency ?? currency,
+                                    exchangeRates
+                                  ),
+                                  contribAccount.currency ?? currency
+                                )
+                              )}{' '}
+                              ({contribAccount.name})
+                            </p>
+                          ) : null}
+                        </div>
+
+                        <div className="space-y-3 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)]/50 p-3">
+                          <div
+                            className={`grid grid-cols-1 ${
+                              contribMode === 'expense' && expenseCategories.length > 0
+                                ? 'sm:grid-cols-2'
+                                : ''
+                            } gap-3`}
+                          >
+                            <div>
+                              <label
+                                htmlFor="contrib-date"
+                                className="block text-[11px] font-medium text-[var(--ger-muted)] mb-1"
+                              >
+                                {tAll.txModal.dateLabel}
+                              </label>
+                              <DatePicker
+                                id="contrib-date"
+                                value={contribDateISO}
+                                onChange={(nextIso) =>
+                                  setContribDateISO(
+                                    nextIso
+                                      ? normalizeISODateToMonthDays(nextIso)
+                                      : getTodayISO()
+                                  )
+                                }
+                                language={language}
+                                size="sm"
+                                surface="surface"
+                              />
+                            </div>
+                            {contribMode === 'expense' && expenseCategories.length > 0 ? (
+                              <div>
+                                <label
+                                  htmlFor="contrib-category"
+                                  className="block text-[11px] font-medium text-[var(--ger-muted)] mb-1"
+                                >
+                                  {tAll.txModal.category}
+                                </label>
+                                <select
+                                  id="contrib-category"
+                                  value={contribCategoryId}
+                                  onChange={(e) => setContribCategoryId(e.target.value)}
+                                  className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)] px-2.5 py-2 text-xs text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+                                >
+                                  {expenseCategories.map((cat) => (
+                                    <option key={cat.id} value={cat.id}>
+                                      {localizeCategoryName(cat, language)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            ) : null}
+                          </div>
+                          <p className="text-[11px] text-[var(--ger-muted)] leading-relaxed">
+                            {contribMode === 'transfer' && linkedGoalAcc
+                              ? tg.contribTransferHint(linkedGoalAcc.name)
+                              : language === 'mn'
+                                ? 'Данснаас хасах үед гүйлгээний бүртгэлд автоматаар зардал болгон бичигдэнэ.'
+                                : 'Deducting from an account also records a linked expense transaction in your ledger.'}
+                          </p>
+                        </div>
+                      </>
                     ) : null}
-                  </div>
-                  <p className="text-[11px] text-[var(--ger-muted)] leading-relaxed">
-                    {language === 'mn'
-                      ? 'Данснаас хасах үед гүйлгээний бүртгэлд автоматаар зардал болгон бичигдэнэ.'
-                      : 'Deducting from an account also records a linked expense transaction in your ledger.'}
-                  </p>
-                </div>
-              ) : null}
+                  </>
+                );
+              })()}
 
               <div className="flex items-center justify-end gap-3 border-t border-[var(--ger-border)] pt-4">
                 <button

@@ -1,5 +1,7 @@
 import { FormEvent, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowRight,
   BellRing,
   CalendarClock,
   CheckCircle2,
@@ -34,6 +36,7 @@ import {
 } from '../types/finance';
 import {
   buildAccountCurrencyMap,
+  computeAccountRecurringCommitments,
   computePeriodDaysInfo,
   computeRecurringGroupTotals,
   computeSubscriptionStatus,
@@ -46,9 +49,14 @@ import {
   getCurrencyMeta,
   getNormalizedRecurringFrequency,
   getNormalizedRecurringGroup,
+  getNormalizedRecurringKind,
+  getNormalizedTotalMonths,
   getNormalizedWeekday,
   getOccurrenceDatesInPeriod,
+  getSubscriptionChargedCount,
   isRecurringPaidInPeriod,
+  isSubscriptionAutoPayEnabled,
+  isSubscriptionCompleted,
   shiftMonthKey,
   shiftWeekStartISO,
 } from '../utils/finance';
@@ -90,9 +98,13 @@ interface SubscriptionsViewProps {
   onToggleSubscriptionActive: (sub: Subscription) => Promise<void>;
   onRequestDeleteSubscription: (sub: Subscription) => void;
   onRecordSubscriptionPayment: (sub: Subscription) => void;
+  onQuickTopUpAccount?: (account: Account, suggestedAmount: number) => void;
+  onOpenRecurringIncome?: () => void;
 }
 
-const RECURRING_GROUPS_ORDER: RecurringGroup[] = [
+type ExpenseRecurringGroup = 'housing_utilities' | 'memberships' | 'subscriptions';
+
+const RECURRING_GROUPS_ORDER: ExpenseRecurringGroup[] = [
   'housing_utilities',
   'memberships',
   'subscriptions',
@@ -117,14 +129,16 @@ export function SubscriptionsView({
   onToggleSubscriptionActive,
   onRequestDeleteSubscription,
   onRecordSubscriptionPayment,
+  onQuickTopUpAccount,
+  onOpenRecurringIncome,
 }: SubscriptionsViewProps) {
-  const [groupFilter, setGroupFilter] = useState<'all' | RecurringGroup>('all');
+  const [groupFilter, setGroupFilter] = useState<'all' | ExpenseRecurringGroup>('all');
 
-  // Recurring Expense Modal State
+  // Recurring Schedule Modal State
   const [subModalOpen, setSubModalOpen] = useState(false);
   const [editingSub, setEditingSub] = useState<Subscription | null>(null);
   const [subName, setSubName] = useState('');
-  const [subGroup, setSubGroup] = useState<RecurringGroup>('housing_utilities');
+  const [subGroup, setSubGroup] = useState<ExpenseRecurringGroup>('housing_utilities');
   const [subFrequency, setSubFrequency] = useState<RecurringFrequency>('monthly');
   const [subSubtype, setSubSubtype] = useState<RecurringSubtype>('general');
   const [subAmountRaw, setSubAmountRaw] = useState('');
@@ -134,6 +148,9 @@ export function SubscriptionsView({
   const [subRemindDaysRaw, setSubRemindDaysRaw] = useState('3');
   const [subCategoryId, setSubCategoryId] = useState('');
   const [subAccountId, setSubAccountId] = useState('');
+  const [subTotalMonthsMode, setSubTotalMonthsMode] = useState<'ongoing' | 'fixed'>('ongoing');
+  const [subTotalMonthsRaw, setSubTotalMonthsRaw] = useState('12');
+  const [subAutoPay, setSubAutoPay] = useState(true);
   const [subNotes, setSubNotes] = useState('');
   const [subErrors, setSubErrors] = useState<ValidationErrors>({});
   const [savingSub, setSavingSub] = useState(false);
@@ -151,23 +168,54 @@ export function SubscriptionsView({
   const accountMap = new Map(accounts.map((a) => [a.id, a.name]));
   const accountCurrencies = buildAccountCurrencyMap(accounts, currency);
 
-  const subStatuses = subscriptions
+  const expenseSubscriptions = subscriptions.filter(
+    (s) => getNormalizedRecurringKind(s) === 'expense'
+  );
+
+  const subStatuses = expenseSubscriptions
     .map((s) => computeSubscriptionStatus(s))
     .sort((a, b) => {
+      const aComp = isSubscriptionCompleted(a.subscription, transactions);
+      const bComp = isSubscriptionCompleted(b.subscription, transactions);
+      if (aComp !== bComp) return aComp ? 1 : -1;
       if (a.subscription.active !== b.subscription.active) {
         return a.subscription.active ? -1 : 1;
       }
       return a.daysUntilRenewal - b.daysUntilRenewal;
     });
 
-  const activeSubs = subscriptions.filter((s) => s.active);
+  const activeExpenseSubs = expenseSubscriptions.filter(
+    (s) => s.active && !isSubscriptionCompleted(s, transactions)
+  );
+  const activeIncomeSubs = subscriptions.filter(
+    (s) =>
+      getNormalizedRecurringKind(s) === 'income' &&
+      s.active &&
+      !isSubscriptionCompleted(s, transactions)
+  );
   const groupTotals = computeRecurringGroupTotals(subscriptions, periodMode, {
     accounts,
     displayCurrency: currency,
     exchangeRates,
     monthKey: selectedMonth,
+    transactions,
   });
-  const dueSoonSubCount = subStatuses.filter((st) => st.isDueSoon).length;
+  const dueSoonSubCount = subStatuses.filter(
+    (st) =>
+      getNormalizedRecurringKind(st.subscription) === 'expense' &&
+      st.isDueSoon &&
+      !isSubscriptionCompleted(st.subscription, transactions)
+  ).length;
+  const recurringCommitments = computeAccountRecurringCommitments(
+    accounts,
+    subscriptions,
+    transactions,
+    currency,
+    exchangeRates
+  );
+  const shortfallAccounts = activeAccounts
+    .map((acc) => ({ acc, comm: recurringCommitments[acc.id] }))
+    .filter((entry) => entry.comm && entry.comm.shortfall > 0);
 
   const periodLabel =
     periodMode === 'weekly'
@@ -189,18 +237,23 @@ export function SubscriptionsView({
     }
   };
 
-  const openCreateSubModal = (defaultGroup?: RecurringGroup) => {
-    const initialGroup = defaultGroup ?? (groupFilter !== 'all' ? groupFilter : 'housing_utilities');
+  const openCreateSubModal = (defaultGroup?: ExpenseRecurringGroup) => {
+    const resolvedGroup: ExpenseRecurringGroup =
+      defaultGroup ?? (groupFilter !== 'all' ? groupFilter : 'housing_utilities');
     const defaultCat =
-      initialGroup === 'housing_utilities'
-        ? expenseCategories.find((c) => c.id === 'cat_utilities')?.id ?? expenseCategories[0]?.id ?? ''
-        : initialGroup === 'memberships'
-          ? expenseCategories.find((c) => c.id === 'cat_healthcare')?.id ?? expenseCategories[0]?.id ?? ''
+      resolvedGroup === 'housing_utilities'
+        ? expenseCategories.find((c) => c.id === 'cat_utilities')?.id ??
+          expenseCategories[0]?.id ??
+          ''
+        : resolvedGroup === 'memberships'
+          ? expenseCategories.find((c) => c.id === 'cat_healthcare')?.id ??
+            expenseCategories[0]?.id ??
+            ''
           : expenseCategories[0]?.id ?? '';
     const defaultAccId = activeAccounts[0]?.id ?? '';
     setEditingSub(null);
     setSubName('');
-    setSubGroup(initialGroup);
+    setSubGroup(resolvedGroup);
     setSubFrequency('monthly');
     setSubSubtype('general');
     setSubAmountRaw('');
@@ -210,15 +263,20 @@ export function SubscriptionsView({
     setSubRemindDaysRaw('3');
     setSubCategoryId(defaultCat);
     setSubAccountId(defaultAccId);
+    setSubTotalMonthsMode('ongoing');
+    setSubTotalMonthsRaw('12');
+    setSubAutoPay(true);
     setSubNotes('');
     setSubErrors({});
     setSubModalOpen(true);
   };
 
   const openEditSubModal = (sub: Subscription) => {
+    const normMonths = getNormalizedTotalMonths(sub);
+    const normGroup = getNormalizedRecurringGroup(sub);
     setEditingSub(sub);
     setSubName(sub.name);
-    setSubGroup(getNormalizedRecurringGroup(sub));
+    setSubGroup(normGroup === 'income' ? 'subscriptions' : normGroup);
     setSubFrequency(getNormalizedRecurringFrequency(sub));
     setSubSubtype(sub.subtype ?? 'general');
     setSubAmountRaw(formatNumberInput(sub.amount));
@@ -230,6 +288,9 @@ export function SubscriptionsView({
     setSubRemindDaysRaw(String(sub.remindDaysBefore));
     setSubCategoryId(sub.categoryId);
     setSubAccountId(sub.accountId);
+    setSubTotalMonthsMode(normMonths > 0 ? 'fixed' : 'ongoing');
+    setSubTotalMonthsRaw(normMonths > 0 ? String(normMonths) : '12');
+    setSubAutoPay(isSubscriptionAutoPayEnabled(sub));
     setSubNotes(sub.notes);
     setSubErrors({});
     setSubModalOpen(true);
@@ -237,7 +298,7 @@ export function SubscriptionsView({
 
   const applyPreset = (preset: RecurringUtilityPreset) => {
     setSubSubtype(preset.subtype);
-    setSubGroup(preset.group);
+    setSubGroup(preset.group === 'income' ? 'subscriptions' : preset.group);
     setSubName(localizePresetName(preset, language));
     if (categories.some((c) => c.id === preset.defaultCategoryId)) {
       setSubCategoryId(preset.defaultCategoryId);
@@ -247,6 +308,8 @@ export function SubscriptionsView({
 
   const handleSubSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    const effectiveTotalMonthsRaw =
+      subFrequency === 'monthly' && subTotalMonthsMode === 'fixed' ? subTotalMonthsRaw : '0';
     const res = validateSubscriptionInput(
       {
         name: subName,
@@ -255,6 +318,7 @@ export function SubscriptionsView({
         billingDayRaw: subBillingDayRaw,
         billingDayOfWeekRaw: String(subBillingWeekday),
         remindDaysRaw: subRemindDaysRaw,
+        totalMonthsRaw: effectiveTotalMonthsRaw,
         notes: subNotes,
       },
       language
@@ -265,10 +329,20 @@ export function SubscriptionsView({
     }
     setSavingSub(true);
     try {
+      const resolvedTotalMonths = subFrequency === 'monthly' ? res.parsedTotalMonths : 0;
+      const resolvedGroup: RecurringGroup = subGroup;
+      let nextActive = editingSub ? editingSub.active : true;
+      if (editingSub && isSubscriptionCompleted(editingSub, transactions)) {
+        const chargedCount = getSubscriptionChargedCount(editingSub, transactions);
+        if (resolvedTotalMonths === 0 || resolvedTotalMonths > chargedCount) {
+          nextActive = true;
+        }
+      }
       await onSaveSubscription(
         {
           name: subName.trim(),
-          group: subGroup,
+          kind: 'expense',
+          group: resolvedGroup,
           frequency: subFrequency,
           subtype: subSubtype,
           amount: res.parsedAmount,
@@ -276,9 +350,11 @@ export function SubscriptionsView({
           billingDay: res.parsedBillingDay,
           billingDayOfWeek: res.parsedBillingDayOfWeek,
           remindDaysBefore: res.parsedRemindDays,
+          totalMonths: resolvedTotalMonths,
+          autoPay: subAutoPay,
           categoryId: subCategoryId,
           accountId: subAccountId,
-          active: editingSub ? editingSub.active : true,
+          active: nextActive,
           notes: subNotes.trim(),
         },
         editingSub
@@ -294,10 +370,10 @@ export function SubscriptionsView({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--ger-ink)]">
-            {ts.groupSubscriptions} & {ts.groupHousingUtilities}
+            {ts.pageTitle}
           </h1>
           <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-[var(--ger-muted)]">
-            <span>Manage rent, utilities, memberships, and automated recurring billing schedules</span>
+            <span>{ts.pageSubtitle}</span>
             {periodDaysBadge ? (
               <>
                 <span aria-hidden="true">·</span>
@@ -309,7 +385,7 @@ export function SubscriptionsView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div
             role="group"
             aria-label={tAll.transactions.periodFilterLabel}
@@ -344,7 +420,7 @@ export function SubscriptionsView({
               aria-label={periodMode === 'weekly' ? td.prevWeek : td.prevMonth}
               className="p-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-l-lg transition-colors"
             >
-              ←
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
             <div className="px-3 py-1 text-center min-w-[152px] whitespace-nowrap font-num tabular-nums">
               <div className="text-xs font-medium text-[var(--ger-ink)]">{periodLabel}</div>
@@ -358,13 +434,13 @@ export function SubscriptionsView({
               aria-label={periodMode === 'weekly' ? td.nextWeek : td.nextMonth}
               className="p-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-r-lg transition-colors"
             >
-              →
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
 
           <button
             type="button"
-            onClick={() => openCreateSubModal()}
+            onClick={() => openCreateSubModal(groupFilter !== 'all' ? groupFilter : 'housing_utilities')}
             className="inline-flex items-center gap-2 rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2.5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shrink-0"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -373,64 +449,148 @@ export function SubscriptionsView({
         </div>
       </div>
 
-      {/* Prorated Group Breakdown Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
-          <p className="text-xs font-medium text-[var(--ger-muted)]">
-            {periodMode === 'monthly' ? ts.monthlyTotal : ts.weeklyTotal}
-          </p>
-          <p className="mt-2 text-2xl font-semibold text-[var(--ger-ink)] font-num tabular-nums">
-            {formatCurrency(groupTotals.total, currency)}
-          </p>
-          <p className="mt-1.5 text-xs text-[var(--ger-muted)]">
-            {ts.activeCount(activeSubs.length)} ·{' '}
-            <span
-              className={
-                dueSoonSubCount > 0 ? 'text-[var(--ger-warning)] font-medium' : 'text-[var(--ger-positive)]'
-              }
-            >
-              {dueSoonSubCount} {ts.dueSoonCount.toLowerCase()}
-            </span>
-          </p>
+      {/* Linked Account Shortfall Cover Banner */}
+      {shortfallAccounts.length > 0 ? (
+        <section
+          aria-label={ts.shortfallBannerTitle}
+          className="rounded-xl border border-[var(--ger-warning)]/40 bg-[var(--ger-warning)]/8 p-4 space-y-2.5"
+        >
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--ger-warning)]">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{ts.shortfallBannerTitle}</span>
+          </div>
+          <div className="space-y-2">
+            {shortfallAccounts.map(({ acc, comm }) => {
+              const accCur = acc.currency ?? currency;
+              return (
+                <div
+                  key={`shortfall-${acc.id}`}
+                  className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between rounded-lg border border-[var(--ger-warning)]/25 bg-[var(--ger-surface)]/80 px-3.5 py-2.5 text-xs"
+                >
+                  <p className="text-[var(--ger-ink-secondary)] font-num tabular-nums">
+                    {ts.shortfallBannerDesc(
+                      acc.name,
+                      formatCurrency(comm.shortfall, accCur),
+                      formatCurrency(comm.remainingDueInMonth, accCur)
+                    )}
+                  </p>
+                  {onQuickTopUpAccount && activeAccounts.length > 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => onQuickTopUpAccount(acc, comm.shortfall)}
+                      className="rounded-lg bg-[var(--ger-btn-bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {ts.topUpAccountBtn}
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Recurring Expenses Summary & Breakdown */}
+      <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+            <p className="text-xs font-medium text-[var(--ger-muted)]">
+              {periodMode === 'monthly' ? ts.monthlyTotal : ts.weeklyTotal}
+            </p>
+            <p className="mt-2 text-2xl font-semibold text-[var(--ger-ink)] font-num tabular-nums">
+              {formatCurrency(groupTotals.total, currency)}
+              <span className="ml-1 text-xs font-normal text-[var(--ger-muted)]">
+                {periodMode === 'monthly' ? ts.perMonthSuffix : ts.perWeekSuffix}
+              </span>
+            </p>
+            <p className="mt-1.5 text-xs text-[var(--ger-muted)]">
+              {ts.activeCount(activeExpenseSubs.length)} ·{' '}
+              <span
+                className={
+                  dueSoonSubCount > 0 ? 'text-[var(--ger-warning)] font-medium' : 'text-[var(--ger-positive)]'
+                }
+              >
+                {dueSoonSubCount} {ts.dueSoonCount.toLowerCase()}
+              </span>
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-medium text-[var(--ger-muted)]">
+                {periodMode === 'monthly' ? ts.monthlyIncomeTotal : ts.weeklyIncomeTotal}
+              </p>
+              {onOpenRecurringIncome ? (
+                <button
+                  type="button"
+                  onClick={onOpenRecurringIncome}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--ger-accent)] hover:text-[var(--ger-accent-hover)] transition-colors whitespace-nowrap"
+                >
+                  <span>{ts.openRecurringIncomeLink}</span>
+                  <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+            <p className="mt-2 text-2xl font-semibold text-[var(--ger-positive)] font-num tabular-nums">
+              +{formatCurrency(groupTotals.income, currency)}
+              <span className="ml-1 text-xs font-normal text-[var(--ger-muted)]">
+                {periodMode === 'monthly' ? ts.perMonthSuffix : ts.perWeekSuffix}
+              </span>
+            </p>
+            <p className="mt-1.5 text-xs text-[var(--ger-muted)] font-num tabular-nums">
+              {ts.activeIncomeCount(activeIncomeSubs.length)} · {ts.netRecurringLabel}:{' '}
+              <span
+                className={
+                  groupTotals.net >= 0
+                    ? 'text-[var(--ger-positive)] font-medium'
+                    : 'text-[var(--ger-negative)] font-medium'
+                }
+              >
+                {formatCurrency(groupTotals.net, currency, { showSign: true })}
+              </span>
+            </p>
+          </div>
         </div>
 
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
-          <div className="flex items-center gap-2 text-xs font-medium text-[var(--ger-muted)]">
-            <Home className="h-3.5 w-3.5 text-[var(--ger-accent)] shrink-0" aria-hidden="true" />
-            <span>{ts.groupHousingUtilities}</span>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-4">
+            <div className="flex items-center gap-2 text-xs font-medium text-[var(--ger-muted)]">
+              <Home className="h-3.5 w-3.5 text-[var(--ger-accent)] shrink-0" aria-hidden="true" />
+              <span>{ts.groupHousingUtilities}</span>
+            </div>
+            <p className="mt-2 text-lg font-semibold text-[var(--ger-ink)] font-num tabular-nums">
+              {formatCurrency(groupTotals.housing_utilities, currency)}
+              <span className="ml-1 text-xs font-normal text-[var(--ger-muted)]">
+                {periodMode === 'monthly' ? ts.perMonthSuffix : ts.perWeekSuffix}
+              </span>
+            </p>
           </div>
-          <p className="mt-2 text-xl font-semibold text-[var(--ger-ink)] font-num tabular-nums">
-            {formatCurrency(groupTotals.housing_utilities, currency)}
-            <span className="ml-1 text-xs font-normal text-[var(--ger-muted)]">
-              {periodMode === 'monthly' ? ts.perMonthSuffix : ts.perWeekSuffix}
-            </span>
-          </p>
-        </div>
 
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
-          <div className="flex items-center gap-2 text-xs font-medium text-[var(--ger-muted)]">
-            <Users className="h-3.5 w-3.5 text-[var(--ger-positive)] shrink-0" aria-hidden="true" />
-            <span>{ts.groupMemberships}</span>
+          <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-4">
+            <div className="flex items-center gap-2 text-xs font-medium text-[var(--ger-muted)]">
+              <Users className="h-3.5 w-3.5 text-[var(--ger-positive)] shrink-0" aria-hidden="true" />
+              <span>{ts.groupMemberships}</span>
+            </div>
+            <p className="mt-2 text-lg font-semibold text-[var(--ger-ink)] font-num tabular-nums">
+              {formatCurrency(groupTotals.memberships, currency)}
+              <span className="ml-1 text-xs font-normal text-[var(--ger-muted)]">
+                {periodMode === 'monthly' ? ts.perMonthSuffix : ts.perWeekSuffix}
+              </span>
+            </p>
           </div>
-          <p className="mt-2 text-xl font-semibold text-[var(--ger-ink)] font-num tabular-nums">
-            {formatCurrency(groupTotals.memberships, currency)}
-            <span className="ml-1 text-xs font-normal text-[var(--ger-muted)]">
-              {periodMode === 'monthly' ? ts.perMonthSuffix : ts.perWeekSuffix}
-            </span>
-          </p>
-        </div>
 
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
-          <div className="flex items-center gap-2 text-xs font-medium text-[var(--ger-muted)]">
-            <Repeat className="h-3.5 w-3.5 text-[var(--ger-warning)] shrink-0" aria-hidden="true" />
-            <span>{ts.groupSubscriptions}</span>
+          <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-4">
+            <div className="flex items-center gap-2 text-xs font-medium text-[var(--ger-muted)]">
+              <Repeat className="h-3.5 w-3.5 text-[var(--ger-warning)] shrink-0" aria-hidden="true" />
+              <span>{ts.groupSubscriptions}</span>
+            </div>
+            <p className="mt-2 text-lg font-semibold text-[var(--ger-ink)] font-num tabular-nums">
+              {formatCurrency(groupTotals.subscriptions, currency)}
+              <span className="ml-1 text-xs font-normal text-[var(--ger-muted)]">
+                {periodMode === 'monthly' ? ts.perMonthSuffix : ts.perWeekSuffix}
+              </span>
+            </p>
           </div>
-          <p className="mt-2 text-xl font-semibold text-[var(--ger-ink)] font-num tabular-nums">
-            {formatCurrency(groupTotals.subscriptions, currency)}
-            <span className="ml-1 text-xs font-normal text-[var(--ger-muted)]">
-              {periodMode === 'monthly' ? ts.perMonthSuffix : ts.perWeekSuffix}
-            </span>
-          </p>
         </div>
       </div>
 
@@ -520,10 +680,15 @@ export function SubscriptionsView({
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     {itemsInGroup.map((st) => {
                       const sub = st.subscription;
+                      const isIncome = getNormalizedRecurringKind(sub) === 'income';
                       const catObj = sub.categoryId ? categoryMap.get(sub.categoryId) : undefined;
                       const catName = catObj ? localizeCategoryName(catObj, language) : null;
                       const accName = sub.accountId ? accountMap.get(sub.accountId) : null;
                       const freq = getNormalizedRecurringFrequency(sub);
+                      const totalMonths = getNormalizedTotalMonths(sub);
+                      const chargedCount = getSubscriptionChargedCount(sub, transactions);
+                      const completed = isSubscriptionCompleted(sub, transactions);
+                      const autoPayEnabled = isSubscriptionAutoPayEnabled(sub);
                       const dueDatesInPeriod = getOccurrenceDatesInPeriod(
                         sub,
                         periodMode,
@@ -550,25 +715,41 @@ export function SubscriptionsView({
                         exchangeRates
                       );
 
-                      const countdownText = !sub.active
-                        ? ts.pausedStatus
-                        : isPaidThisPeriod
-                          ? ts.paidBadge
-                          : st.daysUntilRenewal === 0
-                            ? td.renewsToday
-                            : st.daysUntilRenewal === 1
-                              ? td.renewsTomorrow
-                              : td.renewsInDays(st.daysUntilRenewal);
+                      const countdownText = completed
+                        ? ts.completedStatus
+                        : !sub.active
+                          ? ts.pausedStatus
+                          : isPaidThisPeriod
+                            ? isIncome
+                              ? ts.incomeReceivedBadge
+                              : ts.paidBadge
+                            : isIncome
+                              ? st.daysUntilRenewal === 0
+                                ? ts.arrivesToday
+                                : st.daysUntilRenewal === 1
+                                  ? ts.arrivesTomorrow
+                                  : ts.arrivesInDays(st.daysUntilRenewal)
+                              : st.daysUntilRenewal === 0
+                                ? td.renewsToday
+                                : st.daysUntilRenewal === 1
+                                  ? td.renewsTomorrow
+                                  : td.renewsInDays(st.daysUntilRenewal);
 
-                      const statusColor = !sub.active
-                        ? 'text-[var(--ger-subtle)]'
-                        : isPaidThisPeriod
-                          ? 'text-[var(--ger-positive)]'
-                          : st.daysUntilRenewal === 0
-                            ? 'text-[var(--ger-negative)]'
-                            : st.isDueSoon
-                              ? 'text-[var(--ger-warning)]'
-                              : 'text-[var(--ger-muted)]';
+                      const statusColor = completed
+                        ? 'text-[var(--ger-positive)]'
+                        : !sub.active
+                          ? 'text-[var(--ger-subtle)]'
+                          : isPaidThisPeriod
+                            ? 'text-[var(--ger-positive)]'
+                            : isIncome
+                              ? st.isDueSoon
+                                ? 'text-[var(--ger-positive)]'
+                                : 'text-[var(--ger-muted)]'
+                              : st.daysUntilRenewal === 0
+                                ? 'text-[var(--ger-negative)]'
+                                : st.isDueSoon
+                                  ? 'text-[var(--ger-warning)]'
+                                  : 'text-[var(--ger-muted)]';
 
                       const scheduleText =
                         freq === 'weekly'
@@ -577,19 +758,27 @@ export function SubscriptionsView({
                             ? formatAdjustedDayBadge(sub.billingDay, st.effectiveBillingDay, language)
                             : ts.billingDayBadge(sub.billingDay);
 
+                      const progressPct =
+                        totalMonths > 0
+                          ? Math.min(100, Math.round((chargedCount / totalMonths) * 100))
+                          : 0;
+
+                      const cardBorderClass =
+                        !completed && st.isDueSoon && !isPaidThisPeriod
+                          ? isIncome
+                            ? 'border-[var(--ger-positive)]/45'
+                            : 'border-[var(--ger-warning)]/45'
+                          : 'border-[var(--ger-border)]';
+
                       return (
                         <div
                           key={sub.id}
-                          className={`rounded-xl border bg-[var(--ger-surface)] p-5 space-y-4 ${
-                            st.isDueSoon && !isPaidThisPeriod
-                              ? 'border-[var(--ger-warning)]/45'
-                              : 'border-[var(--ger-border)]'
-                          }`}
+                          className={`rounded-xl border bg-[var(--ger-surface)] p-5 space-y-4 ${cardBorderClass}`}
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
-                                {isPaidThisPeriod ? (
+                                {completed || isPaidThisPeriod ? (
                                   <CheckCircle2
                                     className="h-4 w-4 text-[var(--ger-positive)] shrink-0"
                                     aria-hidden="true"
@@ -606,7 +795,7 @@ export function SubscriptionsView({
                               </div>
                               <p className={`mt-1 text-xs font-medium ${statusColor}`}>
                                 {countdownText}
-                                {periodMode === 'weekly' && sub.active ? (
+                                {periodMode === 'weekly' && sub.active && !completed ? (
                                   <span className="text-[var(--ger-subtle)] font-normal">
                                     {' · '}
                                     {dueDatesInPeriod.length > 0
@@ -618,7 +807,12 @@ export function SubscriptionsView({
                             </div>
 
                             <div className="text-right shrink-0">
-                              <p className="text-lg font-semibold text-[var(--ger-ink)] font-num tabular-nums">
+                              <p
+                                className={`text-lg font-semibold font-num tabular-nums ${
+                                  isIncome ? 'text-[var(--ger-positive)]' : 'text-[var(--ger-ink)]'
+                                }`}
+                              >
+                                {isIncome ? '+' : ''}
                                 {formatCurrency(sub.amount, subCur)}
                                 <span className="text-xs font-normal text-[var(--ger-muted)]">
                                   {freq === 'weekly' ? ts.perWeekSuffix : ts.perMonthSuffix}
@@ -627,23 +821,49 @@ export function SubscriptionsView({
                               {subCur !== currency ? (
                                 <p className="text-[11px] text-[var(--ger-subtle)] font-num tabular-nums">
                                   {tAll.accounts.convertedApprox(
-                                    formatCurrency(convertedSubAmount, currency)
+                                    `${isIncome ? '+' : ''}${formatCurrency(convertedSubAmount, currency)}`
                                   )}
                                 </p>
                               ) : null}
                             </div>
                           </div>
 
-                          <div className="space-y-1 text-xs text-[var(--ger-muted)]">
+                          <div className="space-y-1.5 text-xs text-[var(--ger-muted)]">
                             <p className="flex flex-wrap items-center gap-1.5">
                               <span>{scheduleText}</span>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-num tabular-nums">
-                                {ts.nextDateLabel(formatDisplayDate(st.nextRenewalDateISO, language))}
-                              </span>
+                              {!completed ? (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-num tabular-nums">
+                                    {isIncome
+                                      ? ts.incomeNextDateLabel(
+                                          formatDisplayDate(st.nextRenewalDateISO, language)
+                                        )
+                                      : ts.nextDateLabel(
+                                          formatDisplayDate(st.nextRenewalDateISO, language)
+                                        )}
+                                  </span>
+                                </>
+                              ) : null}
                             </p>
                             <p className="flex flex-wrap items-center gap-1.5">
                               <span>{ts.remindWindowLabel(sub.remindDaysBefore)}</span>
+                              <span aria-hidden="true">·</span>
+                              <span
+                                className={
+                                  autoPayEnabled && sub.accountId
+                                    ? isIncome
+                                      ? 'text-[var(--ger-positive)] font-medium'
+                                      : 'text-[var(--ger-accent)] font-medium'
+                                    : ''
+                                }
+                              >
+                                {autoPayEnabled && sub.accountId
+                                  ? isIncome
+                                    ? ts.autoDepositActiveBadge
+                                    : ts.autoPayActiveBadge
+                                  : ts.manualReminderBadge}
+                              </span>
                               {catName ? (
                                 <>
                                   <span aria-hidden="true">·</span>
@@ -657,35 +877,71 @@ export function SubscriptionsView({
                                 </>
                               ) : null}
                             </p>
+                            {totalMonths > 0 ? (
+                              <div className="pt-1 space-y-1">
+                                <div className="flex items-center justify-between text-[11px] font-num tabular-nums">
+                                  <span className="text-[var(--ger-ink-secondary)]">
+                                    {isIncome
+                                      ? ts.incomeDurationProgressLabel(
+                                          Math.min(chargedCount, totalMonths),
+                                          totalMonths
+                                        )
+                                      : ts.durationProgressLabel(
+                                          Math.min(chargedCount, totalMonths),
+                                          totalMonths
+                                        )}
+                                  </span>
+                                  <span className="text-[var(--ger-muted)]">{progressPct}%</span>
+                                </div>
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--ger-track)]">
+                                  <div
+                                    className={`h-full rounded-full transition-all duration-300 ${
+                                      completed || isIncome
+                                        ? 'bg-[var(--ger-positive)]'
+                                        : 'bg-[var(--ger-accent)]'
+                                    }`}
+                                    style={{ width: `${progressPct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            ) : null}
                             {sub.notes ? (
-                              <p className="pt-1 text-[var(--ger-subtle)] truncate">{sub.notes}</p>
+                              <p className="pt-0.5 text-[var(--ger-subtle)] truncate">{sub.notes}</p>
                             ) : null}
                           </div>
 
                           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ger-border)] pt-3">
-                            <button
-                              type="button"
-                              onClick={() => onRecordSubscriptionPayment(sub)}
-                              className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-1.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:border-[var(--ger-accent)]/50 transition-colors whitespace-nowrap"
-                            >
-                              {ts.logPaymentAction}
-                            </button>
-
-                            <div className="flex items-center gap-1">
+                            {completed ? (
+                              <span className="text-xs font-medium text-[var(--ger-positive)]">
+                                {ts.completedStatus}
+                              </span>
+                            ) : (
                               <button
                                 type="button"
-                                onClick={() => onToggleSubscriptionActive(sub)}
-                                aria-label={`${sub.active ? ts.pauseAction : ts.resumeAction} ${sub.name}`}
-                                title={sub.active ? ts.pauseAction : ts.resumeAction}
-                                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
+                                onClick={() => onRecordSubscriptionPayment(sub)}
+                                className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-1.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:border-[var(--ger-accent)]/50 transition-colors whitespace-nowrap"
                               >
-                                {sub.active ? (
-                                  <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                                ) : (
-                                  <Play className="h-3.5 w-3.5 text-[var(--ger-positive)]" aria-hidden="true" />
-                                )}
-                                <span>{sub.active ? ts.pauseAction : ts.resumeAction}</span>
+                                {isIncome ? ts.logIncomeAction : ts.logPaymentAction}
                               </button>
+                            )}
+
+                            <div className="flex items-center gap-1">
+                              {!completed ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onToggleSubscriptionActive(sub)}
+                                  aria-label={`${sub.active ? ts.pauseAction : ts.resumeAction} ${sub.name}`}
+                                  title={sub.active ? ts.pauseAction : ts.resumeAction}
+                                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
+                                >
+                                  {sub.active ? (
+                                    <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                                  ) : (
+                                    <Play className="h-3.5 w-3.5 text-[var(--ger-positive)]" aria-hidden="true" />
+                                  )}
+                                  <span>{sub.active ? ts.pauseAction : ts.resumeAction}</span>
+                                </button>
+                              ) : null}
                               <button
                                 type="button"
                                 onClick={() => openEditSubModal(sub)}
@@ -715,7 +971,7 @@ export function SubscriptionsView({
         </div>
       )}
 
-      {/* Subscription Modal */}
+      {/* Recurring Schedule Modal */}
       {subModalOpen ? (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -793,7 +1049,7 @@ export function SubscriptionsView({
                   <select
                     id="sub-group"
                     value={subGroup}
-                    onChange={(e) => setSubGroup(e.target.value as RecurringGroup)}
+                    onChange={(e) => setSubGroup(e.target.value as ExpenseRecurringGroup)}
                     className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
                   >
                     <option value="housing_utilities">{ts.groupHousingUtilities}</option>
@@ -871,64 +1127,140 @@ export function SubscriptionsView({
               </div>
 
               {subFrequency === 'monthly' ? (
-                <div>
-                  <label
-                    htmlFor="sub-billing-day"
-                    className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5"
-                  >
-                    {ts.billingDayLabel}
-                  </label>
-                  <input
-                    id="sub-billing-day"
-                    type="number"
-                    min="1"
-                    max="31"
-                    value={subBillingDayRaw}
-                    onChange={(e) => setSubBillingDayRaw(e.target.value)}
-                    className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] font-num tabular-nums focus:border-[var(--ger-accent)] focus:outline-none"
-                  />
-                  {(() => {
-                    const previewDay = Math.max(
-                      1,
-                      Math.min(31, Math.trunc(Number(subBillingDayRaw) || 1))
-                    );
-                    const previewStatus = computeSubscriptionStatus({
-                      id: 'preview',
-                      uid: '',
-                      name: subName || 'Preview',
-                      amount: 1,
-                      billingDay: previewDay,
-                      remindDaysBefore: 3,
-                      categoryId: '',
-                      accountId: '',
-                      active: true,
-                      notes: '',
-                      frequency: 'monthly',
-                    });
-                    return (
-                      <p className="mt-1.5 text-[11px] text-[var(--ger-ink-secondary)] font-num tabular-nums">
-                        {ts.nextDateLabel(formatDisplayDate(previewStatus.nextRenewalDateISO, language))}
-                        {' · '}
-                        <span className="font-semibold text-[var(--ger-accent)]">
-                          {formatDueDaysLeftText(previewStatus.daysUntilRenewal, language)}
-                        </span>
-                        {previewStatus.wasClampedToMonthEnd ? (
-                          <span className="text-[var(--ger-muted)]">
-                            {' · '}
-                            {formatAdjustedDayBadge(
-                              previewDay,
-                              previewStatus.effectiveBillingDay,
-                              language
+                <div className="space-y-4">
+                  <div>
+                    <label
+                      htmlFor="sub-billing-day"
+                      className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5"
+                    >
+                      {ts.billingDayLabel}
+                    </label>
+                    <input
+                      id="sub-billing-day"
+                      type="number"
+                      min="1"
+                      max="31"
+                      value={subBillingDayRaw}
+                      onChange={(e) => setSubBillingDayRaw(e.target.value)}
+                      className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] font-num tabular-nums focus:border-[var(--ger-accent)] focus:outline-none"
+                    />
+                    {(() => {
+                      const previewDay = Math.max(
+                        1,
+                        Math.min(31, Math.trunc(Number(subBillingDayRaw) || 1))
+                      );
+                      const previewStatus = computeSubscriptionStatus({
+                        id: 'preview',
+                        uid: '',
+                        name: subName || 'Preview',
+                        kind: 'expense',
+                        amount: 1,
+                        billingDay: previewDay,
+                        remindDaysBefore: 3,
+                        categoryId: '',
+                        accountId: '',
+                        active: true,
+                        notes: '',
+                        frequency: 'monthly',
+                      });
+                      return (
+                        <div className="mt-1.5 space-y-1">
+                          <p className="text-[11px] text-[var(--ger-ink-secondary)] font-num tabular-nums">
+                            {ts.nextDateLabel(
+                              formatDisplayDate(previewStatus.nextRenewalDateISO, language)
                             )}
+                            {' · '}
+                            <span className="font-semibold text-[var(--ger-accent)]">
+                              {formatDueDaysLeftText(previewStatus.daysUntilRenewal, language)}
+                            </span>
+                            {previewStatus.wasClampedToMonthEnd ? (
+                              <span className="text-[var(--ger-muted)]">
+                                {' · '}
+                                {formatAdjustedDayBadge(
+                                  previewDay,
+                                  previewStatus.effectiveBillingDay,
+                                  language
+                                )}
+                              </span>
+                            ) : null}
+                          </p>
+                          {previewStatus.isDueToday && subAutoPay && subAccountId ? (
+                            <p className="text-[11px] font-medium text-[var(--ger-accent)]">
+                              {ts.autoPayDueTodayHint}
+                            </p>
+                          ) : null}
+                        </div>
+                      );
+                    })()}
+                    <p className="mt-1 text-[11px] text-[var(--ger-subtle)]">{ts.billingDayHint}</p>
+                    {subErrors.billingDay ? (
+                      <p className="mt-1 text-xs text-[var(--ger-negative)]">{subErrors.billingDay}</p>
+                    ) : null}
+                  </div>
+
+                  <div>
+                    <span className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
+                      {ts.durationMonthsLabel}
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="inline-flex rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSubTotalMonthsMode('ongoing');
+                            setSubErrors((prev) => ({ ...prev, totalMonths: '' }));
+                          }}
+                          className={`flex-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                            subTotalMonthsMode === 'ongoing'
+                              ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
+                              : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
+                          }`}
+                        >
+                          {ts.durationOngoing}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSubTotalMonthsMode('fixed')}
+                          className={`flex-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                            subTotalMonthsMode === 'fixed'
+                              ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
+                              : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
+                          }`}
+                        >
+                          {ts.durationFixedMonths}
+                        </button>
+                      </div>
+
+                      {subTotalMonthsMode === 'fixed' ? (
+                        <div className="relative">
+                          <input
+                            id="sub-total-months"
+                            type="number"
+                            min="1"
+                            max="120"
+                            value={subTotalMonthsRaw}
+                            onChange={(e) => setSubTotalMonthsRaw(e.target.value)}
+                            aria-label={ts.durationMonthsLabel}
+                            className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] py-2 pl-3 pr-16 text-sm text-[var(--ger-ink)] font-num tabular-nums focus:border-[var(--ger-accent)] focus:outline-none"
+                          />
+                          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[var(--ger-muted)]">
+                            {ts.monthsUnit}
                           </span>
-                        ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                    {editingSub && subTotalMonthsMode === 'fixed' ? (
+                      <p className="mt-1 text-[11px] text-[var(--ger-ink-secondary)] font-num tabular-nums">
+                        {ts.durationProgressLabel(
+                          getSubscriptionChargedCount(editingSub, transactions),
+                          Math.max(1, Math.min(120, Math.trunc(Number(subTotalMonthsRaw) || 1)))
+                        )}
                       </p>
-                    );
-                  })()}
-                  <p className="mt-1 text-[11px] text-[var(--ger-subtle)]">{ts.billingDayHint}</p>
-                  {subErrors.billingDay ? (
-                    <p className="mt-1 text-xs text-[var(--ger-negative)]">{subErrors.billingDay}</p>
-                  ) : null}
+                    ) : null}
+                    {subErrors.totalMonths ? (
+                      <p className="mt-1 text-xs text-[var(--ger-negative)]">{subErrors.totalMonths}</p>
+                    ) : null}
+                  </div>
                 </div>
               ) : (
                 <div>
@@ -1032,6 +1364,31 @@ export function SubscriptionsView({
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)]/70 p-3.5 space-y-1.5">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    id="sub-auto-pay"
+                    type="checkbox"
+                    checked={subAutoPay}
+                    onChange={(e) => setSubAutoPay(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-[var(--ger-border)] accent-[var(--ger-accent)]"
+                  />
+                  <div className="space-y-1">
+                    <span className="block text-xs font-medium text-[var(--ger-ink)]">
+                      {ts.autoPayLabel}
+                    </span>
+                    <p className="text-[11px] leading-relaxed text-[var(--ger-muted)]">
+                      {ts.autoPayHint}
+                    </p>
+                    {subAutoPay && !subAccountId ? (
+                      <p className="text-[11px] font-medium text-[var(--ger-warning)]">
+                        {ts.autoPayNeedsAccountHint}
+                      </p>
+                    ) : null}
+                  </div>
+                </label>
               </div>
 
               <div>

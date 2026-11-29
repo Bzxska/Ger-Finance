@@ -224,6 +224,7 @@ export function validateSubscriptionInput(
     billingDayRaw: string;
     billingDayOfWeekRaw?: string;
     remindDaysRaw: string;
+    totalMonthsRaw?: string;
     notes: string;
   },
   language: LanguageCode = 'en'
@@ -234,6 +235,7 @@ export function validateSubscriptionInput(
   parsedBillingDay: number;
   parsedBillingDayOfWeek: number;
   parsedRemindDays: number;
+  parsedTotalMonths: number;
 } {
   const v = getTranslations(language).validation;
   const errors: ValidationErrors = {};
@@ -289,6 +291,17 @@ export function validateSubscriptionInput(
     errors.remindDaysBefore = v.remindDaysRange;
   }
 
+  let parsedTotalMonths = 0;
+  if (frequency === 'monthly' && input.totalMonthsRaw !== undefined && input.totalMonthsRaw.trim() !== '') {
+    const cleanMonthsRaw = stripNumberFormatting(input.totalMonthsRaw);
+    const parsedM = Number(cleanMonthsRaw);
+    if (!cleanMonthsRaw || !Number.isInteger(parsedM) || parsedM < 0 || parsedM > 120) {
+      errors.totalMonths = v.totalMonthsRange;
+    } else {
+      parsedTotalMonths = parsedM;
+    }
+  }
+
   if (input.notes.length > 300) {
     errors.notes = v.notesMax;
   }
@@ -303,6 +316,7 @@ export function validateSubscriptionInput(
         ? parsedBillingDayOfWeek
         : 1,
     parsedRemindDays,
+    parsedTotalMonths,
   };
 }
 

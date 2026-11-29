@@ -7,11 +7,13 @@ import {
   DEFAULT_USD_EXCHANGE_RATES,
   DashboardPeriodMode,
   ExchangeRatesMap,
+  Goal,
   LanguageCode,
   Loan,
   PeriodMode,
   RecurringFrequency,
   RecurringGroup,
+  RecurringKind,
   Subscription,
   Transaction,
   TransactionFilters,
@@ -1063,11 +1065,22 @@ export function isFixedExpenseTransaction(
   subscriptions: Subscription[] = [],
   loans: Loan[] = []
 ): boolean {
-  if (tx.recurringId || tx.loanId) return true;
+  if (tx.loanId) return true;
+  if (tx.recurringId) {
+    const matched = subscriptions.find((s) => s.id === tx.recurringId);
+    if (!matched || getNormalizedRecurringKind(matched) === 'expense') return true;
+  }
   if (tx.categoryId === 'cat_housing' || tx.categoryId === 'cat_utilities') return true;
   const merchantLower = tx.merchant.trim().toLowerCase();
   if (!merchantLower) return false;
-  if (subscriptions.some((s) => s.active && s.name.trim().toLowerCase() === merchantLower)) {
+  if (
+    subscriptions.some(
+      (s) =>
+        s.active &&
+        getNormalizedRecurringKind(s) === 'expense' &&
+        s.name.trim().toLowerCase() === merchantLower
+    )
+  ) {
     return true;
   }
   if (loans.some((l) => l.name.trim().toLowerCase() === merchantLower)) {
@@ -1137,6 +1150,7 @@ export function computeFixedVsDiscretionaryBreakdown(
   const subPeriodMode: PeriodMode = periodMode === 'weekly' ? 'weekly' : 'monthly';
   for (const sub of subscriptions) {
     if (!sub.active) continue;
+    if (getNormalizedRecurringKind(sub) === 'income') continue;
     const paid = isRecurringPaidInPeriod(
       sub,
       transactions,
@@ -1261,7 +1275,17 @@ export function computeBudgetStatus(
   };
 }
 
-export function getNormalizedRecurringGroup(sub: Pick<Subscription, 'group'>): RecurringGroup {
+export function getNormalizedRecurringKind(
+  sub: Pick<Subscription, 'kind' | 'group'>
+): RecurringKind {
+  if (sub.kind === 'income' || sub.group === 'income') return 'income';
+  return 'expense';
+}
+
+export function getNormalizedRecurringGroup(
+  sub: Pick<Subscription, 'group' | 'kind'>
+): RecurringGroup {
+  if (sub.kind === 'income' || sub.group === 'income') return 'income';
   if (sub.group === 'housing_utilities' || sub.group === 'memberships' || sub.group === 'subscriptions') {
     return sub.group;
   }
@@ -1278,6 +1302,177 @@ export function getNormalizedWeekday(sub: Pick<Subscription, 'billingDayOfWeek'>
   const d = Number(sub.billingDayOfWeek ?? 1);
   if (!Number.isInteger(d) || d < 1 || d > 7) return 1;
   return d;
+}
+
+export function getNormalizedTotalMonths(
+  sub: Pick<Subscription, 'frequency' | 'totalMonths'>
+): number {
+  if (getNormalizedRecurringFrequency(sub) === 'weekly') return 0;
+  const raw = Number(sub.totalMonths ?? 0);
+  if (!Number.isInteger(raw) || raw < 1) return 0;
+  return Math.min(120, raw);
+}
+
+export function isSubscriptionAutoPayEnabled(sub: Pick<Subscription, 'autoPay'>): boolean {
+  return sub.autoPay !== false;
+}
+
+export function doesTransactionMatchSubscription(
+  tx: Transaction,
+  sub: Pick<Subscription, 'id' | 'name' | 'kind' | 'group'>
+): boolean {
+  const kind = getNormalizedRecurringKind(sub);
+  if (kind === 'income') {
+    if (tx.type !== 'income') return false;
+  } else if (!isCountedExpenseTransaction(tx)) {
+    return false;
+  }
+  if (tx.recurringId) {
+    return tx.recurringId === sub.id;
+  }
+  const subNameLower = sub.name.trim().toLowerCase();
+  return Boolean(subNameLower) && tx.merchant.trim().toLowerCase() === subNameLower;
+}
+
+export function getSubscriptionChargedCount(
+  sub: Pick<Subscription, 'id' | 'name' | 'kind' | 'group'>,
+  transactions: Transaction[]
+): number {
+  let count = 0;
+  for (const tx of transactions) {
+    if (doesTransactionMatchSubscription(tx, sub)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function isSubscriptionCompleted(
+  sub: Pick<Subscription, 'id' | 'name' | 'kind' | 'group' | 'frequency' | 'totalMonths'>,
+  transactions: Transaction[]
+): boolean {
+  const totalMonths = getNormalizedTotalMonths(sub);
+  if (totalMonths <= 0) return false;
+  return getSubscriptionChargedCount(sub, transactions) >= totalMonths;
+}
+
+export interface AutoChargeCheckResult {
+  eligible: boolean;
+  kind: RecurringKind;
+  chargeDateISO: string;
+  accountId: string;
+  categoryId: string;
+  chargedCount: number;
+  totalMonths: number;
+}
+
+export function shouldAutoChargeRecurringToday(
+  sub: Subscription,
+  transactions: Transaction[],
+  accounts: Account[],
+  categories: Category[],
+  now: Date = new Date()
+): AutoChargeCheckResult {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const todayISO = getTodayISO(today);
+  const kind = getNormalizedRecurringKind(sub);
+  const totalMonths = getNormalizedTotalMonths(sub);
+  const chargedCount = getSubscriptionChargedCount(sub, transactions);
+  const status = computeSubscriptionStatus(sub, today);
+
+  if (
+    !sub.active ||
+    !isSubscriptionAutoPayEnabled(sub) ||
+    (totalMonths > 0 && chargedCount >= totalMonths) ||
+    !status.isDueToday
+  ) {
+    return {
+      eligible: false,
+      kind,
+      chargeDateISO: todayISO,
+      accountId: sub.accountId,
+      categoryId: sub.categoryId,
+      chargedCount,
+      totalMonths,
+    };
+  }
+
+  const targetAccount = accounts.find((a) => a.id === sub.accountId && !a.archived);
+  if (!targetAccount) {
+    return {
+      eligible: false,
+      kind,
+      chargeDateISO: todayISO,
+      accountId: sub.accountId,
+      categoryId: sub.categoryId,
+      chargedCount,
+      totalMonths,
+    };
+  }
+
+  const matchedCat =
+    kind === 'income'
+      ? (sub.categoryId ? categories.find((c) => c.id === sub.categoryId && c.type === 'income') : undefined) ??
+        categories.find((c) => c.id === 'cat_salary' && c.type === 'income') ??
+        categories.find((c) => c.type === 'income')
+      : (sub.categoryId ? categories.find((c) => c.id === sub.categoryId && c.type === 'expense') : undefined) ??
+        categories.find((c) => c.id === 'cat_utilities' && c.type === 'expense') ??
+        categories.find((c) => c.type === 'expense');
+
+  if (!matchedCat) {
+    return {
+      eligible: false,
+      kind,
+      chargeDateISO: todayISO,
+      accountId: targetAccount.id,
+      categoryId: sub.categoryId,
+      chargedCount,
+      totalMonths,
+    };
+  }
+
+  const frequency = getNormalizedRecurringFrequency(sub);
+  const subNameLower = sub.name.trim().toLowerCase();
+
+  let alreadyChargedForCycle = false;
+  if (frequency === 'weekly') {
+    const weekStartISO = getWeekStartISO(todayISO);
+    const weekEndISO = getWeekEndISO(weekStartISO);
+    alreadyChargedForCycle = transactions.some(
+      (tx) =>
+        tx.date >= weekStartISO &&
+        tx.date <= weekEndISO &&
+        doesTransactionMatchSubscription(tx, sub)
+    );
+  } else {
+    const monthKey = todayISO.slice(0, 7);
+    alreadyChargedForCycle = transactions.some((tx) => {
+      if (kind === 'income') {
+        if (tx.type !== 'income') return false;
+      } else if (!isCountedExpenseTransaction(tx)) {
+        return false;
+      }
+      if (tx.recurringId && tx.recurringId === sub.id) {
+        return tx.date.slice(0, 7) === monthKey;
+      }
+      return (
+        !tx.recurringId &&
+        tx.date === todayISO &&
+        Boolean(subNameLower) &&
+        tx.merchant.trim().toLowerCase() === subNameLower
+      );
+    });
+  }
+
+  return {
+    eligible: !alreadyChargedForCycle,
+    kind,
+    chargeDateISO: todayISO,
+    accountId: targetAccount.id,
+    categoryId: matchedCat.id,
+    chargedCount,
+    totalMonths,
+  };
 }
 
 export interface SubscriptionStatus {
@@ -1351,9 +1546,11 @@ export function computeSubscriptionStatus(
 
 export function getUpcomingRenewalAlerts(
   subscriptions: Subscription[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  transactions?: Transaction[]
 ): SubscriptionStatus[] {
   return subscriptions
+    .filter((sub) => !transactions || !isSubscriptionCompleted(sub, transactions))
     .map((sub) => computeSubscriptionStatus(sub, now))
     .filter((st) => st.isDueSoon)
     .sort((a, b) => a.daysUntilRenewal - b.daysUntilRenewal);
@@ -1398,7 +1595,7 @@ export function isRecurringPaidInPeriod(
   selectedWeekStartISO: string,
   paydayDay = 1
 ): boolean {
-  if (!sub.active) return false;
+  if (!sub.active && !isSubscriptionCompleted(sub, transactions)) return false;
   const dueDates = getOccurrenceDatesInPeriod(
     sub,
     periodMode,
@@ -1414,12 +1611,9 @@ export function isRecurringPaidInPeriod(
     selectedWeekStartISO,
     paydayDay
   );
-  const subNameLower = sub.name.trim().toLowerCase();
   const matchedCount = transactions.filter((tx) => {
     if (tx.date < startISO || tx.date > endISO) return false;
-    if (!isCountedExpenseTransaction(tx)) return false;
-    if (tx.recurringId && tx.recurringId === sub.id) return true;
-    return tx.merchant.trim().toLowerCase() === subNameLower;
+    return doesTransactionMatchSubscription(tx, sub);
   }).length;
 
   return matchedCount >= dueDates.length;
@@ -1459,10 +1653,12 @@ export function getProratedRecurringAmount(
 }
 
 export interface RecurringGroupTotals {
+  income: number;
   housing_utilities: number;
   memberships: number;
   subscriptions: number;
   total: number;
+  net: number;
 }
 
 export function computeRecurringGroupTotals(
@@ -1473,6 +1669,7 @@ export function computeRecurringGroupTotals(
     displayCurrency?: CurrencyCode;
     exchangeRates?: Partial<ExchangeRatesMap> | null;
     monthKey?: string;
+    transactions?: Transaction[];
   }
 ): RecurringGroupTotals {
   const displayCurrency = options?.displayCurrency;
@@ -1482,13 +1679,16 @@ export function computeRecurringGroupTotals(
       : undefined;
 
   const totals: RecurringGroupTotals = {
+    income: 0,
     housing_utilities: 0,
     memberships: 0,
     subscriptions: 0,
     total: 0,
+    net: 0,
   };
   for (const sub of subscriptions) {
     if (!sub.active) continue;
+    if (options?.transactions && isSubscriptionCompleted(sub, options.transactions)) continue;
     const grp = getNormalizedRecurringGroup(sub);
     const amt = getProratedRecurringAmount(sub, periodMode, {
       accountCurrencyMap,
@@ -1497,12 +1697,16 @@ export function computeRecurringGroupTotals(
       monthKey: options?.monthKey,
     });
     totals[grp] += amt;
-    totals.total += amt;
+    if (grp !== 'income') {
+      totals.total += amt;
+    }
   }
+  totals.income = Math.round(totals.income * 100) / 100;
   totals.housing_utilities = Math.round(totals.housing_utilities * 100) / 100;
   totals.memberships = Math.round(totals.memberships * 100) / 100;
   totals.subscriptions = Math.round(totals.subscriptions * 100) / 100;
   totals.total = Math.round(totals.total * 100) / 100;
+  totals.net = Math.round((totals.income - totals.total) * 100) / 100;
   return totals;
 }
 
@@ -1572,6 +1776,213 @@ export function estimateLoanMonthsRemaining(
   const months = -Math.log(1 - (remainingBalance * monthlyRate) / monthlyPayment) / Math.log(1 + monthlyRate);
   if (!Number.isFinite(months) || months < 0) return null;
   return Math.ceil(months);
+}
+
+export function getEffectiveGoalCurrentAmount(
+  goal: Pick<Goal, 'currentAmount' | 'currency' | 'linkedAccountId' | 'syncWithAccount'>,
+  accounts: Account[],
+  exchangeRates?: Partial<ExchangeRatesMap> | null,
+  fallbackCurrency: CurrencyCode = 'USD'
+): number {
+  if (goal.syncWithAccount && goal.linkedAccountId) {
+    const linkedAcc = accounts.find((a) => a.id === goal.linkedAccountId);
+    if (linkedAcc) {
+      const accCur = linkedAcc.currency ?? fallbackCurrency;
+      const converted = convertCurrency(
+        Math.max(0, linkedAcc.balance),
+        accCur,
+        goal.currency,
+        exchangeRates
+      );
+      return Math.round(Math.max(0, converted) * 100) / 100;
+    }
+  }
+  return Math.max(0, goal.currentAmount);
+}
+
+export function syncLinkedGoalsList(
+  goals: Goal[],
+  accounts: Account[],
+  exchangeRates?: Partial<ExchangeRatesMap> | null,
+  fallbackCurrency: CurrencyCode = 'USD'
+): Goal[] {
+  return goals.map((goal) => {
+    if (!goal.syncWithAccount || !goal.linkedAccountId) return goal;
+    const effective = getEffectiveGoalCurrentAmount(
+      goal,
+      accounts,
+      exchangeRates,
+      fallbackCurrency
+    );
+    return effective === goal.currentAmount ? goal : { ...goal, currentAmount: effective };
+  });
+}
+
+export interface AccountRecurringCommitment {
+  accountId: string;
+  monthlyTotal: number;
+  remainingDueInMonth: number;
+  shortfall: number;
+  recurringCount: number;
+}
+
+export function computeAccountRecurringCommitments(
+  accounts: Account[],
+  subscriptions: Subscription[],
+  transactions: Transaction[],
+  fallbackCurrency: CurrencyCode = 'USD',
+  exchangeRates?: Partial<ExchangeRatesMap> | null,
+  now: Date = new Date()
+): Record<string, AccountRecurringCommitment> {
+  const monthKey = getMonthKey(now);
+  const accountCurrencyMap = buildAccountCurrencyMap(accounts, fallbackCurrency);
+  const result: Record<string, AccountRecurringCommitment> = {};
+
+  for (const acc of accounts) {
+    result[acc.id] = {
+      accountId: acc.id,
+      monthlyTotal: 0,
+      remainingDueInMonth: 0,
+      shortfall: 0,
+      recurringCount: 0,
+    };
+  }
+
+  for (const sub of subscriptions) {
+    if (!sub.active || !sub.accountId) continue;
+    if (getNormalizedRecurringKind(sub) === 'income') continue;
+    const acc = accounts.find((a) => a.id === sub.accountId && !a.archived);
+    if (!acc) continue;
+    if (isSubscriptionCompleted(sub, transactions)) continue;
+
+    const accCur = acc.currency ?? fallbackCurrency;
+    const subCur = sub.currency ?? accountCurrencyMap[acc.id] ?? fallbackCurrency;
+
+    const proratedInAccCur = getProratedRecurringAmount(sub, 'monthly', {
+      accountCurrencyMap,
+      displayCurrency: accCur,
+      exchangeRates,
+      monthKey,
+    });
+
+    const occurrences = getOccurrenceDatesInPeriod(sub, 'monthly', monthKey, monthKey);
+    const totalMonths = getNormalizedTotalMonths(sub);
+    const chargedSoFar = getSubscriptionChargedCount(sub, transactions);
+    const remainingCap =
+      totalMonths > 0 ? Math.max(0, totalMonths - chargedSoFar) : occurrences.length;
+
+    const startISO = `${monthKey}-01`;
+    const endISO = `${monthKey}-${String(getDaysInMonth(monthKey)).padStart(2, '0')}`;
+    const paidInMonthCount = transactions.filter(
+      (tx) =>
+        tx.date >= startISO &&
+        tx.date <= endISO &&
+        doesTransactionMatchSubscription(tx, sub)
+    ).length;
+
+    const unpaidCount = Math.min(
+      remainingCap,
+      Math.max(0, occurrences.length - paidInMonthCount)
+    );
+    const unpaidPerOccAccCur = convertCurrency(sub.amount, subCur, accCur, exchangeRates);
+    const unpaidInAccCur = unpaidPerOccAccCur * unpaidCount;
+
+    result[acc.id].recurringCount += 1;
+    result[acc.id].monthlyTotal += proratedInAccCur;
+    result[acc.id].remainingDueInMonth += unpaidInAccCur;
+  }
+
+  for (const acc of accounts) {
+    const entry = result[acc.id];
+    entry.monthlyTotal = Math.round(entry.monthlyTotal * 100) / 100;
+    entry.remainingDueInMonth = Math.round(entry.remainingDueInMonth * 100) / 100;
+    const available = Math.max(0, acc.balance);
+    entry.shortfall = Math.round(Math.max(0, entry.remainingDueInMonth - available) * 100) / 100;
+  }
+
+  return result;
+}
+
+export function isLoanAutoPayEnabled(loan: Pick<Loan, 'autoPay'>): boolean {
+  return loan.autoPay === true;
+}
+
+export interface AutoPayLoanCheckResult {
+  eligible: boolean;
+  chargeDateISO: string;
+  accountId: string;
+  categoryId: string;
+  paymentAmount: number;
+}
+
+export function shouldAutoPayLoanToday(
+  loan: Loan,
+  transactions: Transaction[],
+  accounts: Account[],
+  categories: Category[],
+  now: Date = new Date()
+): AutoPayLoanCheckResult {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const todayISO = getTodayISO(today);
+  const dueStatus = computeLoanDueStatus(loan, today);
+
+  if (
+    loan.remainingBalance <= 0 ||
+    loan.monthlyPayment <= 0 ||
+    !isLoanAutoPayEnabled(loan) ||
+    !dueStatus.isDueToday
+  ) {
+    return {
+      eligible: false,
+      chargeDateISO: todayISO,
+      accountId: loan.linkedAccountId,
+      categoryId: '',
+      paymentAmount: 0,
+    };
+  }
+
+  const targetAccount = accounts.find((a) => a.id === loan.linkedAccountId && !a.archived);
+  if (!targetAccount) {
+    return {
+      eligible: false,
+      chargeDateISO: todayISO,
+      accountId: loan.linkedAccountId,
+      categoryId: '',
+      paymentAmount: 0,
+    };
+  }
+
+  const matchedCat =
+    categories.find((c) => c.id === 'cat_housing' && c.type === 'expense') ??
+    categories.find((c) => c.type === 'expense');
+
+  if (!matchedCat) {
+    return {
+      eligible: false,
+      chargeDateISO: todayISO,
+      accountId: targetAccount.id,
+      categoryId: '',
+      paymentAmount: 0,
+    };
+  }
+
+  const monthKey = todayISO.slice(0, 7);
+  const alreadyPaidThisMonth = transactions.some(
+    (tx) =>
+      tx.type === 'expense' &&
+      tx.loanId === loan.id &&
+      tx.date.slice(0, 7) === monthKey
+  );
+
+  const paymentAmount = Math.min(loan.monthlyPayment, loan.remainingBalance);
+
+  return {
+    eligible: !alreadyPaidThisMonth && paymentAmount > 0,
+    chargeDateISO: todayISO,
+    accountId: targetAccount.id,
+    categoryId: matchedCat.id,
+    paymentAmount: Math.round(paymentAmount * 100) / 100,
+  };
 }
 
 export function sortTransactionsDesc(transactions: Transaction[]): Transaction[] {

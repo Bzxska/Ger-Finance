@@ -20,6 +20,7 @@ import {
   LoanType,
   RecurringFrequency,
   RecurringGroup,
+  RecurringKind,
   RecurringSubtype,
   Subscription,
   ThemeMode,
@@ -188,6 +189,8 @@ export function createBackupJSON(
       toAccountId: t.toAccountId,
       recurringId: t.recurringId ?? '',
       loanId: t.loanId ?? '',
+      goalId: t.goalId ?? '',
+      businessEntryId: t.businessEntryId ?? '',
       date: t.date,
       merchant: t.merchant,
       notes: t.notes,
@@ -200,7 +203,8 @@ export function createBackupJSON(
     subscriptions: subscriptions.map((s) => ({
       id: s.id,
       name: s.name,
-      group: s.group ?? 'subscriptions',
+      kind: s.kind === 'income' || s.group === 'income' ? 'income' : 'expense',
+      group: s.kind === 'income' || s.group === 'income' ? 'income' : (s.group ?? 'subscriptions'),
       frequency: s.frequency ?? 'monthly',
       subtype: s.subtype ?? 'general',
       amount: s.amount,
@@ -211,6 +215,8 @@ export function createBackupJSON(
       categoryId: s.categoryId,
       accountId: s.accountId,
       active: s.active,
+      totalMonths: typeof s.totalMonths === 'number' && Number.isInteger(s.totalMonths) && s.totalMonths >= 0 && s.totalMonths <= 120 ? s.totalMonths : 0,
+      autoPay: s.autoPay !== false,
       notes: s.notes,
     })),
     goals: (options?.goals ?? []).map((g) => ({
@@ -222,6 +228,7 @@ export function createBackupJSON(
       currency: g.currency,
       targetDate: g.targetDate ?? '',
       linkedAccountId: g.linkedAccountId ?? '',
+      syncWithAccount: Boolean(g.syncWithAccount),
       notes: g.notes ?? '',
     })),
     loans: (options?.loans ?? []).map((l) => ({
@@ -235,6 +242,7 @@ export function createBackupJSON(
       dueDay: l.dueDay,
       currency: l.currency,
       linkedAccountId: l.linkedAccountId ?? '',
+      autoPay: l.autoPay === true,
       notes: l.notes ?? '',
     })),
   };
@@ -252,10 +260,17 @@ const VALID_BANKS = new Set<BankCode>([
   'none',
   ...BANK_OPTIONS.map((b) => b.code),
 ]);
-const VALID_ACCOUNT_TYPES = new Set<AccountType>(['checking', 'savings', 'credit', 'cash', 'investment']);
+const VALID_ACCOUNT_TYPES = new Set<AccountType>([
+  'checking',
+  'savings',
+  'virtual_card',
+  'credit',
+  'cash',
+  'investment',
+]);
 const VALID_CATEGORY_TYPES = new Set<CategoryType>(['income', 'expense']);
 const VALID_TX_TYPES = new Set<TransactionType>(['expense', 'income', 'transfer']);
-const VALID_REC_GROUPS = new Set<RecurringGroup>(['subscriptions', 'memberships', 'housing_utilities']);
+const VALID_REC_GROUPS = new Set<RecurringGroup>(['income', 'subscriptions', 'memberships', 'housing_utilities']);
 const VALID_REC_FREQS = new Set<RecurringFrequency>(['monthly', 'weekly']);
 const VALID_REC_SUBTYPES = new Set<RecurringSubtype>([
   'general',
@@ -266,6 +281,11 @@ const VALID_REC_SUBTYPES = new Set<RecurringSubtype>([
   'phone',
   'fitness',
   'software',
+  'salary',
+  'business',
+  'freelance',
+  'rental',
+  'allowance',
 ]);
 const VALID_GOAL_CATS = new Set<GoalCategory>(['emergency', 'housing', 'travel', 'education', 'general']);
 const VALID_LOAN_TYPES = new Set<LoanType>(['mortgage', 'auto', 'personal', 'installment']);
@@ -451,6 +471,12 @@ export function parseAndValidateBackupJSON(rawText: string): {
       typeof t.recurringId === 'string' && VALID_ID_RE.test(t.recurringId) ? t.recurringId : '';
     const loanId =
       typeof t.loanId === 'string' && VALID_ID_RE.test(t.loanId) ? t.loanId : '';
+    const goalId =
+      typeof t.goalId === 'string' && VALID_ID_RE.test(t.goalId) ? t.goalId : '';
+    const businessEntryId =
+      typeof t.businessEntryId === 'string' && VALID_ID_RE.test(t.businessEntryId)
+        ? t.businessEntryId
+        : '';
     const txCurrency: CurrencyCode = VALID_CURRENCIES.has(t.currency as CurrencyCode)
       ? (t.currency as CurrencyCode)
       : accCurrencyLookup.get(t.accountId) ?? currency;
@@ -465,6 +491,8 @@ export function parseAndValidateBackupJSON(rawText: string): {
       toAccountId: txType === 'transfer' ? toAccountId : '',
       recurringId,
       loanId,
+      goalId,
+      businessEntryId,
       date: t.date,
       merchant: t.merchant.trim(),
       notes,
@@ -522,9 +550,14 @@ export function parseAndValidateBackupJSON(rawText: string): {
       const catId = typeof s.categoryId === 'string' && categoryIds.has(s.categoryId) ? s.categoryId : '';
       const accId = typeof s.accountId === 'string' && accountIds.has(s.accountId) ? s.accountId : '';
       const notes = typeof s.notes === 'string' ? s.notes.slice(0, 300) : '';
-      const group: RecurringGroup = VALID_REC_GROUPS.has(s.group as RecurringGroup)
-        ? (s.group as RecurringGroup)
-        : 'subscriptions';
+      const kind: RecurringKind =
+        s.kind === 'income' || s.group === 'income' ? 'income' : 'expense';
+      const group: RecurringGroup =
+        kind === 'income'
+          ? 'income'
+          : VALID_REC_GROUPS.has(s.group as RecurringGroup)
+            ? (s.group as RecurringGroup)
+            : 'subscriptions';
       const frequency: RecurringFrequency = VALID_REC_FREQS.has(s.frequency as RecurringFrequency)
         ? (s.frequency as RecurringFrequency)
         : 'monthly';
@@ -542,9 +575,19 @@ export function parseAndValidateBackupJSON(rawText: string): {
         ? (s.currency as CurrencyCode)
         : (accId ? accCurrencyLookup.get(accId) : undefined) ?? currency;
 
+      const totalMonths =
+        typeof s.totalMonths === 'number' &&
+        Number.isInteger(s.totalMonths) &&
+        s.totalMonths >= 0 &&
+        s.totalMonths <= 120
+          ? s.totalMonths
+          : 0;
+      const autoPay = typeof s.autoPay === 'boolean' ? s.autoPay : true;
+
       subscriptions.push({
         id: s.id,
         name: s.name.trim(),
+        kind,
         group,
         frequency,
         subtype,
@@ -556,6 +599,8 @@ export function parseAndValidateBackupJSON(rawText: string): {
         categoryId: catId,
         accountId: accId,
         active: s.active,
+        totalMonths,
+        autoPay,
         notes,
       });
     }
@@ -604,6 +649,7 @@ export function parseAndValidateBackupJSON(rawText: string): {
         currency: goalCur,
         targetDate,
         linkedAccountId,
+        syncWithAccount: typeof g.syncWithAccount === 'boolean' ? g.syncWithAccount && Boolean(linkedAccountId) : false,
         notes,
       });
     }
@@ -667,6 +713,7 @@ export function parseAndValidateBackupJSON(rawText: string): {
         dueDay,
         currency: loanCur,
         linkedAccountId,
+        autoPay: typeof l.autoPay === 'boolean' ? l.autoPay : false,
         notes,
       });
     }

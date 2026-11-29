@@ -19,6 +19,7 @@ export interface Translations {
     transactions: string;
     budgets: string;
     subscriptions: string;
+    recurringIncome: string;
     goals: string;
     loans: string;
     accounts: string;
@@ -27,6 +28,7 @@ export interface Translations {
     mobileLedger: string;
     mobileBudgets: string;
     mobileSubscriptions: string;
+    mobileRecurringIncome: string;
     mobileGoals: string;
     mobileLoans: string;
     mobileAccounts: string;
@@ -94,6 +96,9 @@ export interface Translations {
     taxDeductibleLabel: string;
     expenseDateLabel: string;
     saveExpenseBtn: string;
+    mirrorToLedgerLabel: string;
+    mirrorToLedgerHint: string;
+    inMainLedgerBadge: string;
   };
   auth: {
     navTag1: string;
@@ -256,6 +261,13 @@ export interface Translations {
     csvPreviewSummary: (ready: number, dupes: number, invalid: number) => string;
     csvImportConfirmBtn: (count: number) => string;
     csvImportingBtn: string;
+    matchRecurringBadge: string;
+    matchLoanBadge: string;
+    matchTransferBadge: string;
+    typeTransferOption: string;
+    syncEndingBalanceLabel: string;
+    endingBalancePlaceholder: string;
+    syncEndingAdjustmentNote: string;
   };
   txModal: {
     newTitle: string;
@@ -370,9 +382,93 @@ export interface Translations {
     linkedAccount: string;
     noneOption: string;
     currencyLabel: string;
+    durationMonthsLabel: string;
+    durationOngoing: string;
+    durationFixedMonths: string;
+    monthsUnit: string;
+    durationProgressLabel: (charged: number, total: number) => string;
+    completedStatus: string;
+    autoPayLabel: string;
+    autoPayHint: string;
+    autoPayNeedsAccountHint: string;
+    autoPayDueTodayHint: string;
+    autoPayActiveBadge: string;
+    manualReminderBadge: string;
+    autoChargedTxNote: string;
     notesLabel: string;
     notesPlaceholder: string;
     saveSubscription: string;
+    shortfallBannerTitle: string;
+    shortfallBannerDesc: (accountName: string, shortfall: string, dueAmount: string) => string;
+    topUpAccountBtn: string;
+    pageTitle: string;
+    pageSubtitle: string;
+    addRecurringIncome: string;
+    kindExpenseTab: string;
+    kindIncomeTab: string;
+    groupIncome: string;
+    monthlyIncomeTotal: string;
+    weeklyIncomeTotal: string;
+    netRecurringLabel: string;
+    activeIncomeCount: (count: number) => string;
+    incomeReceivedBadge: string;
+    logIncomeAction: string;
+    incomeNextDateLabel: (dateStr: string) => string;
+    arrivesToday: string;
+    arrivesTomorrow: string;
+    arrivesInDays: (days: number) => string;
+    modalCreateIncomeTitle: string;
+    modalEditIncomeTitle: string;
+    incomeNameLabel: string;
+    incomeNamePlaceholder: string;
+    incomeAmountLabel: (code: string) => string;
+    incomeCurrencyLabel: string;
+    payDayLabel: string;
+    weeklyPayDayLabel: string;
+    depositAccountLabel: string;
+    incomeDurationLabel: string;
+    incomeDurationProgressLabel: (credited: number, total: number) => string;
+    autoDepositLabel: string;
+    autoDepositHint: string;
+    autoDepositNeedsAccountHint: string;
+    autoDepositDueTodayHint: string;
+    autoDepositActiveBadge: string;
+    autoDepositedTxNote: string;
+    saveRecurringIncome: string;
+    openRecurringIncomeLink: string;
+  };
+  recurringIncome: {
+    pageTitle: string;
+    pageSubtitle: string;
+    addIncomeBtn: string;
+    createFirstIncome: string;
+    noIncomeTitle: string;
+    noIncomeHint: string;
+    filterAll: string;
+    filterSalary: string;
+    filterBusiness: string;
+    filterOther: string;
+    kpiMonthlyIncome: string;
+    kpiWeeklyIncome: string;
+    kpiAnnualized: string;
+    kpiAnnualizedBreakdown: (salaryAmt: string, businessAmt: string) => string;
+    kpiNetAfterBills: string;
+    kpiFixedBillsContext: (billsAmt: string) => string;
+    kpiAutoDepositActive: (count: number) => string;
+    sourceTypeLabel: string;
+    sourceSalary: string;
+    sourceBusiness: string;
+    sourceFreelance: string;
+    sourceRental: string;
+    sourceAllowance: string;
+    sourceGeneral: string;
+    linkVentureLabel: string;
+    linkVentureNone: string;
+    linkVentureHint: string;
+    accountBalanceLabel: (formattedBalance: string) => string;
+    depositNowBtn: string;
+    openExpensesLink: string;
+    notesPlaceholder: string;
   };
   goals: {
     title: string;
@@ -412,9 +508,18 @@ export interface Translations {
     currencyLabel: string;
     targetDateOptionalLabel: string;
     linkedAccountOptionalLabel: string;
+    syncWithAccountLabel: string;
+    syncWithAccountHint: string;
+    syncedBadge: string;
     saveGoalBtn: string;
     contributeModalTitle: string;
     contributeAmountLabel: (code: string) => string;
+    contribModeLabel: string;
+    contribModeTransfer: string;
+    contribModeExpense: string;
+    contribModeAdjust: string;
+    contribSourceAccountLabel: string;
+    contribTransferHint: (destName: string) => string;
     deductFromAccountLabel: string;
     directAdjustOption: string;
     confirmContributionBtn: string;
@@ -428,6 +533,11 @@ export interface Translations {
     interestRateLabel: string;
     monthlyPaymentLabel: (code: string) => string;
     dueDayLabel: string;
+    autoPayLabel: string;
+    autoPayHint: string;
+    autoPayBadge: string;
+    manualPaymentBadge: string;
+    autoPaidLoanTxNote: string;
     saveLoanBtn: string;
     loanPaymentModalTitle: string;
     paymentAmountLabel: (code: string) => string;
@@ -512,6 +622,11 @@ export interface Translations {
     reassignCategoryLabel: string;
     confirmDeleteCategoryBtn: string;
     deleting: string;
+    recurringCommitmentsLabel: (count: number, monthlyTotal: string) => string;
+    dueThisMonthLabel: (amt: string) => string;
+    shortfallWarning: (amt: string) => string;
+    topUpBtn: string;
+    virtualCardHint: string;
   };
   confirm: {
     cancel: string;
@@ -525,6 +640,9 @@ export interface Translations {
     deleteSubTitle: string;
     deleteSubDesc: (name: string) => string;
     deleteSubConfirm: string;
+    deleteIncomeTitle: string;
+    deleteIncomeDesc: (name: string) => string;
+    deleteIncomeConfirm: string;
     deleteGoalTitle: string;
     deleteGoalDesc: (name: string) => string;
     deleteGoalConfirm: string;
@@ -564,6 +682,7 @@ export interface Translations {
     billingDayRange: string;
     billingDayOfWeekRange: string;
     remindDaysRange: string;
+    totalMonthsRange: string;
     goalNameRequired: string;
     goalNameMax: string;
     targetPositive: string;
@@ -610,6 +729,15 @@ export interface Translations {
     subRemoved: string;
     subPaused: string;
     subResumed: string;
+    subAutoChargedTitle: (count: number) => string;
+    subAutoChargedDesc: (names: string) => string;
+    incomeSaved: string;
+    incomeUpdated: string;
+    incomeRemoved: string;
+    incomePaused: string;
+    incomeResumed: string;
+    incomeAutoDepositedTitle: (count: number) => string;
+    incomeAutoDepositedDesc: (names: string) => string;
     goalSaved: string;
     goalUpdated: string;
     goalRemoved: string;
@@ -618,6 +746,9 @@ export interface Translations {
     loanUpdated: string;
     loanRemoved: string;
     loanPaymentRecorded: string;
+    loanAutoPaidTitle: (count: number) => string;
+    loanAutoPaidDesc: (names: string) => string;
+    balanceReconciledNote: string;
     csvExported: string;
     csvExportedDesc: (count: number) => string;
     jsonExported: string;
@@ -656,6 +787,7 @@ export const EN_DICT: Translations = {
     transactions: 'Transactions',
     budgets: 'Insights',
     subscriptions: 'Fixed & Recurring',
+    recurringIncome: 'Recurring Income',
     goals: 'Savings Goals',
     loans: 'Loans & Debt',
     accounts: 'Accounts & Settings',
@@ -663,7 +795,8 @@ export const EN_DICT: Translations = {
     mobileDashboard: 'Dashboard',
     mobileLedger: 'Ledger',
     mobileBudgets: 'Insights',
-    mobileSubscriptions: 'Recurring',
+    mobileSubscriptions: 'Bills',
+    mobileRecurringIncome: 'Income',
     mobileGoals: 'Goals',
     mobileLoans: 'Loans',
     mobileAccounts: 'Accounts',
@@ -731,6 +864,9 @@ export const EN_DICT: Translations = {
     taxDeductibleLabel: 'Tax Deductible Business Expense',
     expenseDateLabel: 'Date',
     saveExpenseBtn: 'Save Business Expense',
+    mirrorToLedgerLabel: 'Also record in main Transactions ledger',
+    mirrorToLedgerHint: 'Keeps a synced copy in your main Transactions tab alongside updating your account balance.',
+    inMainLedgerBadge: 'In Main Ledger',
   },
   auth: {
     navTag1: 'Multi-Account Ledger',
@@ -908,9 +1044,9 @@ export const EN_DICT: Translations = {
     dateModeFrom: 'From',
     exportFilteredCsvBtn: 'Export CSV',
     importCsvBtn: 'Import CSV',
-    csvModalTitle: 'Import Bank Statement (CSV)',
-    csvModalSubtitle: 'Upload a CSV/TSV export or paste rows from Khan Bank, TDB, Golomt, XacBank, M Bank, or any bank',
-    csvUploadFileBtn: 'Choose CSV File',
+    csvModalTitle: 'Import Bank Statement (CSV / Excel)',
+    csvModalSubtitle: 'Upload a .csv, .tsv, .xlsx, or .xls bank statement or paste rows from Khan Bank, TDB, Golomt, XacBank, M Bank, or any bank',
+    csvUploadFileBtn: 'Choose CSV / Excel File',
     csvPasteLabel: 'Or paste CSV / spreadsheet rows',
     csvPastePlaceholder: 'Date,Merchant,Amount,Notes\n2026-11-14,Whole Foods,-45.50,Groceries',
     csvTargetAccountLabel: 'Target Account',
@@ -929,6 +1065,13 @@ export const EN_DICT: Translations = {
       `${ready} ready to import · ${dupes} possible duplicates · ${invalid} invalid`,
     csvImportConfirmBtn: (count) => `Import ${count} Transactions`,
     csvImportingBtn: 'Importing...',
+    matchRecurringBadge: 'Recurring',
+    matchLoanBadge: 'Loan',
+    matchTransferBadge: 'Transfer',
+    typeTransferOption: 'Transfer',
+    syncEndingBalanceLabel: 'Sync Account Ending Balance (Optional)',
+    endingBalancePlaceholder: 'Statement ending balance',
+    syncEndingAdjustmentNote: 'Statement ending balance adjustment',
   },
   txModal: {
     newTitle: 'New Transaction',
@@ -1047,9 +1190,95 @@ export const EN_DICT: Translations = {
     linkedAccount: 'Payment Account (Optional)',
     noneOption: 'None',
     currencyLabel: 'Bill Currency',
+    durationMonthsLabel: 'Billing Duration (Months)',
+    durationOngoing: 'Ongoing (Until Cancelled)',
+    durationFixedMonths: 'Fixed Months',
+    monthsUnit: 'months',
+    durationProgressLabel: (charged, total) => `${charged} of ${total} months charged`,
+    completedStatus: 'Completed',
+    autoPayLabel: 'Automatically log expense on renewal date',
+    autoPayHint: 'When active and the due date arrives (or is left on today), this expense is automatically added to Transactions and deducted from the linked payment account.',
+    autoPayNeedsAccountHint: 'Select a linked Payment Account above so renewals can be automatically logged as transactions.',
+    autoPayDueTodayHint: 'Due date is today — saving without changing the date will automatically log this expense in Transactions.',
+    autoPayActiveBadge: 'Auto-logs on renewal date',
+    manualReminderBadge: 'Manual reminder only',
+    autoChargedTxNote: 'Auto-logged recurring expense',
     notesLabel: 'Notes (Optional)',
     notesPlaceholder: 'Meter ID, apartment unit, plan tier...',
     saveSubscription: 'Save Recurring Expense',
+    shortfallBannerTitle: 'Low Balance for Upcoming Recurring Bills',
+    shortfallBannerDesc: (accountName, shortfall, dueAmount) =>
+      `${accountName} needs ${shortfall} more to cover ${dueAmount} due this month.`,
+    topUpAccountBtn: 'Top up',
+    pageTitle: 'Fixed & Recurring Expenses',
+    pageSubtitle: 'Manage rent, utilities, memberships, subscriptions, and automated recurring bills',
+    addRecurringIncome: 'Add Recurring Income',
+    kindExpenseTab: 'Recurring Expense',
+    kindIncomeTab: 'Recurring Income',
+    groupIncome: 'Recurring Income',
+    monthlyIncomeTotal: 'Monthly Recurring Income',
+    weeklyIncomeTotal: 'Weekly Recurring Income',
+    netRecurringLabel: 'Net Recurring',
+    activeIncomeCount: (count) => `${count} active income ${count === 1 ? 'stream' : 'streams'}`,
+    incomeReceivedBadge: 'Received this period',
+    logIncomeAction: 'Record Income',
+    incomeNextDateLabel: (dateStr) => `Next payday: ${dateStr}`,
+    arrivesToday: 'Arrives today',
+    arrivesTomorrow: 'Arrives tomorrow',
+    arrivesInDays: (days) => `Arrives in ${days}d`,
+    modalCreateIncomeTitle: 'Add Recurring Income',
+    modalEditIncomeTitle: 'Edit Recurring Income',
+    incomeNameLabel: 'Income Source Name',
+    incomeNamePlaceholder: 'e.g., Monthly Salary, Business Owner Draw, Retainer',
+    incomeAmountLabel: (code) => `Income Amount (${code})`,
+    incomeCurrencyLabel: 'Income Currency',
+    payDayLabel: 'Payday of Month (1–31)',
+    weeklyPayDayLabel: 'Payday of Week',
+    depositAccountLabel: 'Deposit Account',
+    incomeDurationLabel: 'Payout Duration (Months)',
+    incomeDurationProgressLabel: (credited, total) => `${credited} of ${total} months received`,
+    autoDepositLabel: 'Automatically deposit & update balance on payday',
+    autoDepositHint: 'When active and payday arrives (or is left on today), this income is automatically logged in Transactions and added to your linked account balance.',
+    autoDepositNeedsAccountHint: 'Select a Deposit Account above so paydays automatically credit your account balance.',
+    autoDepositDueTodayHint: 'Payday is today — saving will automatically deposit this income and update your account balance.',
+    autoDepositActiveBadge: 'Auto-deposits on payday',
+    autoDepositedTxNote: 'Auto-deposited recurring income',
+    saveRecurringIncome: 'Save Recurring Income',
+    openRecurringIncomeLink: 'Recurring Income',
+  },
+  recurringIncome: {
+    pageTitle: 'Recurring Income',
+    pageSubtitle: 'Define recurring salary, business income, and retainers that automatically update your account balance on payday',
+    addIncomeBtn: 'Add Recurring Income',
+    createFirstIncome: 'Add First Recurring Income',
+    noIncomeTitle: 'No recurring income schedules yet',
+    noIncomeHint:
+      'Set up your monthly salary, business owner draws, client retainers, or rental income so your balance updates automatically every payday.',
+    filterAll: 'All Streams',
+    filterSalary: 'Salary',
+    filterBusiness: 'Business Income',
+    filterOther: 'Freelance & Other',
+    kpiMonthlyIncome: 'Monthly Recurring Income',
+    kpiWeeklyIncome: 'Weekly Recurring Income',
+    kpiAnnualized: 'Annualized Projection',
+    kpiAnnualizedBreakdown: (salaryAmt, businessAmt) => `Salary ${salaryAmt} · Business & Other ${businessAmt}`,
+    kpiNetAfterBills: 'Net After Fixed Bills',
+    kpiFixedBillsContext: (billsAmt) => `Fixed bills: ${billsAmt}`,
+    kpiAutoDepositActive: (count) => `${count} auto-deposit ${count === 1 ? 'stream' : 'streams'}`,
+    sourceTypeLabel: 'Income Type',
+    sourceSalary: 'Salary',
+    sourceBusiness: 'Business Income',
+    sourceFreelance: 'Freelance Retainer',
+    sourceRental: 'Rental Income',
+    sourceAllowance: 'Stipend / Allowance',
+    sourceGeneral: 'Other Recurring Income',
+    linkVentureLabel: 'Prefill from Business Venture (Optional)',
+    linkVentureNone: 'Select a venture to prefill...',
+    linkVentureHint: 'Quickly prefill the income title and currency from an active venture.',
+    accountBalanceLabel: (formattedBalance) => `Balance: ${formattedBalance}`,
+    depositNowBtn: 'Deposit Now',
+    openExpensesLink: 'Fixed Expenses',
+    notesPlaceholder: 'Employer, client contract, or business payout notes...',
   },
   goals: {
     title: 'Goals & Loans',
@@ -1089,9 +1318,19 @@ export const EN_DICT: Translations = {
     currencyLabel: 'Currency',
     targetDateOptionalLabel: 'Target Date (Optional)',
     linkedAccountOptionalLabel: 'Linked Account (Optional)',
+    syncWithAccountLabel: 'Sync progress with linked account balance',
+    syncWithAccountHint: 'Automatically mirrors the linked account balance as your saved amount whenever deposits, transfers, or withdrawals happen.',
+    syncedBadge: 'Auto-synced',
     saveGoalBtn: 'Save Goal',
     contributeModalTitle: 'Add Goal Contribution',
     contributeAmountLabel: (code) => `Contribution Amount (${code})`,
+    contribModeLabel: 'Contribution Method',
+    contribModeTransfer: 'Transfer to Linked Account',
+    contribModeExpense: 'Log as Expense',
+    contribModeAdjust: 'Progress Only',
+    contribSourceAccountLabel: 'Transfer From Account',
+    contribTransferHint: (destName) =>
+      `Moves funds from your chosen account into ${destName} (stays neutral in Monthly Expenses & Budgets).`,
     deductFromAccountLabel: 'Funding Account (Optional)',
     directAdjustOption: 'Progress update only (do not debit account)',
     confirmContributionBtn: 'Add to Goal',
@@ -1105,6 +1344,11 @@ export const EN_DICT: Translations = {
     interestRateLabel: 'Interest Rate (% APR)',
     monthlyPaymentLabel: (code) => `Monthly Payment (${code})`,
     dueDayLabel: 'Monthly Due Day (1–31)',
+    autoPayLabel: 'Automatically pay on due day',
+    autoPayHint: 'When enabled with a linked account, automatically records the monthly loan payment in Transactions, deducts from your account, and reduces remaining debt on the due date.',
+    autoPayBadge: 'Auto-pay active',
+    manualPaymentBadge: 'Manual payment',
+    autoPaidLoanTxNote: 'Auto-logged scheduled loan payment',
     saveLoanBtn: 'Save Loan',
     loanPaymentModalTitle: 'Record Loan Payment',
     paymentAmountLabel: (code) => `Payment Amount (${code})`,
@@ -1190,6 +1434,12 @@ export const EN_DICT: Translations = {
     reassignCategoryLabel: 'Reassign Existing Entries To',
     confirmDeleteCategoryBtn: 'Reassign & Delete',
     deleting: 'Deleting...',
+    recurringCommitmentsLabel: (count, monthlyTotal) =>
+      `${count} linked recurring ${count === 1 ? 'bill' : 'bills'} · ${monthlyTotal}/mo`,
+    dueThisMonthLabel: (amt) => `Unpaid this month: ${amt}`,
+    shortfallWarning: (amt) => `Shortfall: ${amt}`,
+    topUpBtn: 'Top up',
+    virtualCardHint: 'Dedicated virtual card for subscriptions & online recurring bills',
   },
   confirm: {
     cancel: 'Cancel',
@@ -1206,6 +1456,10 @@ export const EN_DICT: Translations = {
     deleteSubDesc: (name) =>
       `Remove "${name}" from your monthly subscriptions? Past transactions in your ledger will remain untouched.`,
     deleteSubConfirm: 'Delete Subscription',
+    deleteIncomeTitle: 'Delete Recurring Income',
+    deleteIncomeDesc: (name) =>
+      `Remove "${name}" from your recurring income schedules? Past income deposits in your ledger will remain untouched.`,
+    deleteIncomeConfirm: 'Delete Income',
     deleteGoalTitle: 'Delete Savings Goal',
     deleteGoalDesc: (name) =>
       `Delete savings goal "${name}"? Existing account balances and transactions will not be modified.`,
@@ -1248,6 +1502,7 @@ export const EN_DICT: Translations = {
     billingDayRange: 'Enter a billing day between 1 and 31.',
     billingDayOfWeekRange: 'Select a weekday from Monday to Sunday.',
     remindDaysRange: 'Reminder lead time must be between 0 and 14 days.',
+    totalMonthsRange: 'Enter 0 for ongoing or a duration between 1 and 120 months.',
     goalNameRequired: 'Goal name is required.',
     goalNameMax: 'Goal name must be 80 characters or fewer.',
     targetPositive: 'Target amount must be greater than zero.',
@@ -1296,6 +1551,17 @@ export const EN_DICT: Translations = {
     subRemoved: 'Subscription removed',
     subPaused: 'Subscription paused',
     subResumed: 'Subscription resumed',
+    subAutoChargedTitle: (count) =>
+      `${count} recurring ${count === 1 ? 'expense' : 'expenses'} auto-logged`,
+    subAutoChargedDesc: (names) => `Added to Transactions: ${names}`,
+    incomeSaved: 'Recurring income added',
+    incomeUpdated: 'Recurring income updated',
+    incomeRemoved: 'Recurring income removed',
+    incomePaused: 'Recurring income paused',
+    incomeResumed: 'Recurring income resumed',
+    incomeAutoDepositedTitle: (count) =>
+      `${count} recurring ${count === 1 ? 'income' : 'incomes'} auto-deposited`,
+    incomeAutoDepositedDesc: (names) => `Added to Transactions & credited balance: ${names}`,
     goalSaved: 'Savings goal created',
     goalUpdated: 'Savings goal updated',
     goalRemoved: 'Savings goal removed',
@@ -1304,6 +1570,10 @@ export const EN_DICT: Translations = {
     loanUpdated: 'Loan updated',
     loanRemoved: 'Loan removed',
     loanPaymentRecorded: 'Loan payment recorded',
+    loanAutoPaidTitle: (count) =>
+      `${count} scheduled ${count === 1 ? 'loan payment' : 'loan payments'} auto-logged`,
+    loanAutoPaidDesc: (names) => `Added to Transactions & reduced debt: ${names}`,
+    balanceReconciledNote: 'Statement ending balance adjustment',
     csvExported: 'CSV exported',
     csvExportedDesc: (count) => `${count} transactions downloaded.`,
     jsonExported: 'Full backup exported',
@@ -1343,6 +1613,7 @@ export const MN_DICT: Translations = {
     transactions: 'Гүйлгээнүүд',
     budgets: 'Дүн шинжилгээ',
     subscriptions: 'Тогтмол зардал',
+    recurringIncome: 'Тогтмол орлого',
     goals: 'Хуримтлалын зорилго',
     loans: 'Зээл ба Өр',
     accounts: 'Данс ба Тохиргоо',
@@ -1350,7 +1621,8 @@ export const MN_DICT: Translations = {
     mobileDashboard: 'Самбар',
     mobileLedger: 'Гүйлгээ',
     mobileBudgets: 'Дүн шинжилгээ',
-    mobileSubscriptions: 'Тогтмол',
+    mobileSubscriptions: 'Зардал',
+    mobileRecurringIncome: 'Орлого',
     mobileGoals: 'Зорилго',
     mobileLoans: 'Зээл',
     mobileAccounts: 'Данс',
@@ -1418,6 +1690,9 @@ export const MN_DICT: Translations = {
     taxDeductibleLabel: 'Татварт хөнгөлөгдөх бизнес зардал',
     expenseDateLabel: 'Огноо',
     saveExpenseBtn: 'Зардал хадгалах',
+    mirrorToLedgerLabel: 'Үндсэн Гүйлгээний дэвтэрт давхар бүртгэх',
+    mirrorToLedgerHint: 'Дансны үлдэгдэл шинэчлэхээс гадна үндсэн Гүйлгээнүүд хэсэгт холбоотой хуулбар үүсгэнэ.',
+    inMainLedgerBadge: 'Үндсэн дэвтэрт бий',
   },
   auth: {
     navTag1: 'Олон дансны бүртгэл',
@@ -1593,9 +1868,9 @@ export const MN_DICT: Translations = {
     dateModeFrom: 'Эхлэх',
     exportFilteredCsvBtn: 'CSV татах',
     importCsvBtn: 'CSV оруулах',
-    csvModalTitle: 'Банкны хуулга оруулах (CSV)',
-    csvModalSubtitle: 'ХААН, ХХБ, Голомт, Хас, М Банк болон бусад банкны CSV/TSV файл оруулах эсвэл мөр хуулж тавина уу',
-    csvUploadFileBtn: 'CSV файл сонгох',
+    csvModalTitle: 'Банкны хуулга оруулах (CSV / Excel)',
+    csvModalSubtitle: 'ХААН, ХХБ, Голомт, Хас, М Банк болон бусад банкны .csv, .tsv, .xlsx, .xls файл оруулах эсвэл мөр хуулж тавина уу',
+    csvUploadFileBtn: 'CSV / Excel файл сонгох',
     csvPasteLabel: 'Эсвэл CSV мөрүүдийг шууд хуулж тавих',
     csvPastePlaceholder: 'Date,Merchant,Amount,Notes\n2026-11-14,Номин,-45000,Хүнс',
     csvTargetAccountLabel: 'Оруулах данс',
@@ -1614,6 +1889,13 @@ export const MN_DICT: Translations = {
       `${ready} бэлэн · ${dupes} давхардсан байж болзошгүй · ${invalid} алдаатай`,
     csvImportConfirmBtn: (count) => `${count} гүйлгээ оруулах`,
     csvImportingBtn: 'Оруулж байна...',
+    matchRecurringBadge: 'Тогтмол',
+    matchLoanBadge: 'Зээл',
+    matchTransferBadge: 'Шилжүүлэг',
+    typeTransferOption: 'Шилжүүлэг',
+    syncEndingBalanceLabel: 'Хуулгын эцсийн үлдэгдэлтэй тулгах (Сонгох)',
+    endingBalancePlaceholder: 'Хуулгын эцсийн үлдэгдэл',
+    syncEndingAdjustmentNote: 'Хуулгын эцсийн үлдэгдлийн зөрүү тэнцүүлэлт',
   },
   txModal: {
     newTitle: 'Шинэ гүйлгээ',
@@ -1732,9 +2014,95 @@ export const MN_DICT: Translations = {
     linkedAccount: 'Төлбөрийн данс (Сонгох)',
     noneOption: 'Сонгоогүй',
     currencyLabel: 'Төлбөрийн валют',
+    durationMonthsLabel: 'Төлбөр татах хугацаа (Сар)',
+    durationOngoing: 'Тогтмол (Цуцлах хүртэл)',
+    durationFixedMonths: 'Тодорхой сараар',
+    monthsUnit: 'сар',
+    durationProgressLabel: (charged, total) => `${total} сараас ${charged} сар төлөгдсөн`,
+    completedStatus: 'Дууссан',
+    autoPayLabel: 'Шинэчлэгдэх өдөр зардлыг автоматаар бүртгэх',
+    autoPayHint: 'Идэвхтэй үед төлбөр гарах өдөр (эсвэл өнөөдрөөр үлдээсэн бол) гүйлгээний дэвтэрт зардал автоматаар бичигдэж, холбосон данснаас хасагдана.',
+    autoPayNeedsAccountHint: 'Автоматаар гүйлгээ бүртгэхийн тулд дээрээс Төлбөрийн данс сонгоно уу.',
+    autoPayDueTodayHint: 'Төлбөр гарах өдөр өнөөдөр байна — огноог өөрчлөхгүй хадгалбал гүйлгээ автоматаар бүртгэгдэнэ.',
+    autoPayActiveBadge: 'Шинэчлэгдэх өдөр автомат бүртгэнэ',
+    manualReminderBadge: 'Зөвхөн гараар бүртгэнэ',
+    autoChargedTxNote: 'Автоматаар бүртгэгдсэн тогтмол зардал',
     notesLabel: 'Тэмдэглэл (Сонгох)',
     notesPlaceholder: 'Тоолуур, багц эсвэл нэмэлт мэдээлэл...',
     saveSubscription: 'Хадгалах',
+    shortfallBannerTitle: 'Удахгүй төлөгдөх тогтмол төлбөрийн үлдэгдэл дутуу байна',
+    shortfallBannerDesc: (accountName, shortfall, dueAmount) =>
+      `${accountName} дансанд энэ сард төлөгдөх ${dueAmount} дүнгээс ${shortfall} дутуу байна.`,
+    topUpAccountBtn: 'Цэнэглэх',
+    pageTitle: 'Тогтмол зардал ба Захиалга',
+    pageSubtitle: 'Түрээс, ахуйн төлбөр, гишүүнчлэл, захиалга болон автомат төлбөрийн хуваарийг удирдах',
+    addRecurringIncome: 'Тогтмол орлого нэмэх',
+    kindExpenseTab: 'Тогтмол зардал',
+    kindIncomeTab: 'Тогтмол орлого',
+    groupIncome: 'Тогтмол орлого',
+    monthlyIncomeTotal: 'Сарын тогтмол орлого',
+    weeklyIncomeTotal: '7 хоногийн тогтмол орлого',
+    netRecurringLabel: 'Тогтмол цэвэр зөрүү',
+    activeIncomeCount: (count) => `Нийт ${count} идэвхтэй орлогын эх үүсвэр`,
+    incomeReceivedBadge: 'Энэ хугацаанд орсон',
+    logIncomeAction: 'Орлого бүртгэх',
+    incomeNextDateLabel: (dateStr) => `Дараагийн орох өдөр: ${dateStr}`,
+    arrivesToday: 'Өнөөдөр орно',
+    arrivesTomorrow: 'Маргааш орно',
+    arrivesInDays: (days) => `${days} хоногийн дараа орно`,
+    modalCreateIncomeTitle: 'Тогтмол орлого нэмэх',
+    modalEditIncomeTitle: 'Тогтмол орлого засах',
+    incomeNameLabel: 'Орлогын нэр',
+    incomeNamePlaceholder: 'ж.нь: Сарын цалин, Бизнесийн орлого, Гэрээт төлбөр',
+    incomeAmountLabel: (code) => `Орлогын дүн (${code})`,
+    incomeCurrencyLabel: 'Орлогын валют',
+    payDayLabel: 'Сарын орлого орох өдөр (1–31)',
+    weeklyPayDayLabel: '7 хоногийн орох өдөр',
+    depositAccountLabel: 'Хүлээн авах данс',
+    incomeDurationLabel: 'Орох хугацаа (Сар)',
+    incomeDurationProgressLabel: (credited, total) => `${total} сараас ${credited} сар орсон`,
+    autoDepositLabel: 'Орох өдөр дансны үлдэгдэлд автоматаар нэмэх',
+    autoDepositHint: 'Идэвхтэй үед орлого орох өдөр (эсвэл өнөөдрөөр үлдээсэн бол) гүйлгээний дэвтэрт орлого автоматаар бичигдэж, холбосон дансны үлдэгдэл нэмэгдэнэ.',
+    autoDepositNeedsAccountHint: 'Дансны үлдэгдэлд автоматаар нэмэхийн тулд дээрээс Хүлээн авах данс сонгоно уу.',
+    autoDepositDueTodayHint: 'Орлого орох өдөр өнөөдөр байна — хадгалмагц орлого автоматаар орж дансны үлдэгдэл шинэчлэгдэнэ.',
+    autoDepositActiveBadge: 'Орох өдөр дансанд автоматаар орно',
+    autoDepositedTxNote: 'Автоматаар орсон тогтмол орлого',
+    saveRecurringIncome: 'Тогтмол орлого хадгалах',
+    openRecurringIncomeLink: 'Тогтмол орлого',
+  },
+  recurringIncome: {
+    pageTitle: 'Тогтмол орлого',
+    pageSubtitle: 'Сарын цалин, бизнесийн орлого, гэрээт орлогоо тохируулж орох өдөр дансны үлдэгдлээ автоматаар шинэчлээрэй',
+    addIncomeBtn: 'Тогтмол орлого нэмэх',
+    createFirstIncome: 'Анхны тогтмол орлого нэмэх',
+    noIncomeTitle: 'Тогтмол орлого бүртгээгүй байна',
+    noIncomeHint:
+      'Сарын цалин, бизнесийн тогтмол орлого, гэрээт төлбөр эсвэл түрээсийн орлогоо нэмснээр орох өдөр дансны үлдэгдэл автоматаар нэмэгдэнэ.',
+    filterAll: 'Бүгд',
+    filterSalary: 'Цалин',
+    filterBusiness: 'Бизнесийн орлого',
+    filterOther: 'Чөлөөт ба Бусад',
+    kpiMonthlyIncome: 'Сарын тогтмол орлого',
+    kpiWeeklyIncome: '7 хоногийн тогтмол орлого',
+    kpiAnnualized: 'Жилийн нийт төсөөлөл',
+    kpiAnnualizedBreakdown: (salaryAmt, businessAmt) => `Цалин ${salaryAmt} · Бизнес ба бусад ${businessAmt}`,
+    kpiNetAfterBills: 'Тогтмол зардлын дараах цэвэр',
+    kpiFixedBillsContext: (billsAmt) => `Тогтмол зардал: ${billsAmt}`,
+    kpiAutoDepositActive: (count) => `${count} автомат орлого`,
+    sourceTypeLabel: 'Орлогын төрөл',
+    sourceSalary: 'Цалин',
+    sourceBusiness: 'Бизнесийн орлого',
+    sourceFreelance: 'Гэрээт / Чөлөөт ажил',
+    sourceRental: 'Түрээсийн орлого',
+    sourceAllowance: 'Тэтгэлэг / Нэмэгдэл',
+    sourceGeneral: 'Бусад тогтмол орлого',
+    linkVentureLabel: 'Бизнес төслөөс автоматаар бөглөх (Сонгох)',
+    linkVentureNone: 'Төсөл сонгох...',
+    linkVentureHint: 'Идэвхтэй бизнес төслийн нэр болон валютыг шууд бөглөнө.',
+    accountBalanceLabel: (formattedBalance) => `Үлдэгдэл: ${formattedBalance}`,
+    depositNowBtn: 'Одоо бүртгэх',
+    openExpensesLink: 'Тогтмол зардал',
+    notesPlaceholder: 'Ажил олгогч, гэрээ эсвэл бизнесийн орлогын тайлбар...',
   },
   goals: {
     title: 'Зорилго ба Зээл',
@@ -1774,9 +2142,19 @@ export const MN_DICT: Translations = {
     currencyLabel: 'Валют',
     targetDateOptionalLabel: 'Зорилтот огноо (Сонгох)',
     linkedAccountOptionalLabel: 'Холбосон данс (Сонгох)',
+    syncWithAccountLabel: 'Холбосон дансны үлдэгдэлтэй явцыг синк хийх',
+    syncWithAccountHint: 'Орлого, шилжүүлэг эсвэл зарлага гарах бүрд зорилгын хуримтлагдсан дүн холбосон дансны үлдэгдлийг автоматаар дагаж шинэчлэгдэнэ.',
+    syncedBadge: 'Авто-синк',
     saveGoalBtn: 'Зорилго хадгалах',
     contributeModalTitle: 'Зорилгод мөнгө нэмэх',
     contributeAmountLabel: (code) => `Нэмэх дүн (${code})`,
+    contribModeLabel: 'Шилжүүлэх хэлбэр',
+    contribModeTransfer: 'Холбосон данс руу шилжүүлэх',
+    contribModeExpense: 'Зардлаар бүртгэх',
+    contribModeAdjust: 'Зөвхөн явц нэмэх',
+    contribSourceAccountLabel: 'Эх үүсвэр данс',
+    contribTransferHint: (destName) =>
+      `Сонгосон данснаас ${destName} данс руу дотоод шилжүүлэг хийнэ (Сарын зардал ба төсөвт зарлагаар тооцогдохгүй).`,
     deductFromAccountLabel: 'Санхүүжүүлэх данс (Сонгох)',
     directAdjustOption: 'Зөвхөн зорилгын явцыг нэмэх (данснаас хасахгүй)',
     confirmContributionBtn: 'Зорилгод нэмэх',
@@ -1790,6 +2168,11 @@ export const MN_DICT: Translations = {
     interestRateLabel: 'Жилийн хүү (%)',
     monthlyPaymentLabel: (code) => `Сарын төлбөр (${code})`,
     dueDayLabel: 'Төлөх өдөр (1–31)',
+    autoPayLabel: 'Төлөх өдөр автоматаар төлбөр бүртгэх',
+    autoPayHint: 'Холбосон данс сонгосон үед сарын төлөх өдөр гүйлгээний дэвтэрт төлбөрийг автоматаар бичиж, данснаас хасан зээлийн үлдэгдлийг бууруулна.',
+    autoPayBadge: 'Автомат төлөлт',
+    manualPaymentBadge: 'Гараар төлнө',
+    autoPaidLoanTxNote: 'Автоматаар бүртгэгдсэн зээлийн сарын төлбөр',
     saveLoanBtn: 'Зээл хадгалах',
     loanPaymentModalTitle: 'Зээлийн төлөлт бүртгэх',
     paymentAmountLabel: (code) => `Төлөх дүн (${code})`,
@@ -1875,6 +2258,12 @@ export const MN_DICT: Translations = {
     reassignCategoryLabel: 'Одоо байгаа бүртгэлүүдийг шилжүүлэх ангилал',
     confirmDeleteCategoryBtn: 'Шилжүүлж устгах',
     deleting: 'Устгаж байна...',
+    recurringCommitmentsLabel: (count, monthlyTotal) =>
+      `Холбосон ${count} тогтмол төлбөр · ${monthlyTotal}/сар`,
+    dueThisMonthLabel: (amt) => `Энэ сард үлдсэн: ${amt}`,
+    shortfallWarning: (amt) => `Дутуу дүн: ${amt}`,
+    topUpBtn: 'Цэнэглэх',
+    virtualCardHint: 'Захиалга болон онлайн тогтмол төлбөрт зориулсан виртуал карт',
   },
   confirm: {
     cancel: 'Болих',
@@ -1891,6 +2280,10 @@ export const MN_DICT: Translations = {
     deleteSubDesc: (name) =>
       `"${name}" сарын захиалгыг устгах уу? Өмнө бүртгэсэн гүйлгээнүүд дэвтэрт хэвээр үлдэнэ.`,
     deleteSubConfirm: 'Захиалга устгах',
+    deleteIncomeTitle: 'Тогтмол орлого устгах',
+    deleteIncomeDesc: (name) =>
+      `"${name}" тогтмол орлогын хуваарийг устгах уу? Өмнө орсон гүйлгээнүүд дэвтэрт хэвээр үлдэнэ.`,
+    deleteIncomeConfirm: 'Орлого устгах',
     deleteGoalTitle: 'Хадгаламжийн зорилго устгах',
     deleteGoalDesc: (name) =>
       `"${name}" зорилгыг устгах уу? Дансны үлдэгдэл болон гүйлгээнүүд хэвээр үлдэнэ.`,
@@ -1933,6 +2326,7 @@ export const MN_DICT: Translations = {
     billingDayRange: 'Сар бүрийн төлбөр гарах өдрийг 1–31 хооронд бүхэл тоогоор оруулна уу.',
     billingDayOfWeekRange: 'Даваа-Ням гарагийн аль нэгийг сонгоно уу.',
     remindDaysRange: 'Сануулах хугацаа 0–14 хоногийн хооронд байх ёстой.',
+    totalMonthsRange: 'Тогтмол бол 0, эсвэл 1–120 сарын хооронд бүхэл тоо оруулна уу.',
     goalNameRequired: 'Зорилгын нэр шаардлагатай.',
     goalNameMax: 'Зорилгын нэр 80 тэмдэгтээс хэтрэхгүй байх ёстой.',
     targetPositive: 'Зорилтот дүн тэгээс их байх ёстой.',
@@ -1981,6 +2375,15 @@ export const MN_DICT: Translations = {
     subRemoved: 'Захиалга устгагдлаа',
     subPaused: 'Захиалга түр зогслоо',
     subResumed: 'Захиалга сэргээгдлээ',
+    subAutoChargedTitle: (count) => `${count} тогтмол зардал автоматаар бүртгэгдлээ`,
+    subAutoChargedDesc: (names) => `Гүйлгээнд нэмэгдсэн: ${names}`,
+    incomeSaved: 'Тогтмол орлого нэмэгдлээ',
+    incomeUpdated: 'Тогтмол орлого шинэчлэгдлээ',
+    incomeRemoved: 'Тогтмол орлого устгагдлаа',
+    incomePaused: 'Тогтмол орлого түр зогслоо',
+    incomeResumed: 'Тогтмол орлого сэргээгдлээ',
+    incomeAutoDepositedTitle: (count) => `${count} тогтмол орлого дансанд автоматаар орлоо`,
+    incomeAutoDepositedDesc: (names) => `Гүйлгээнд нэмэгдэж үлдэгдэл өссөн: ${names}`,
     goalSaved: 'Хадгаламжийн зорилго үүслээ',
     goalUpdated: 'Зорилго шинэчлэгдлээ',
     goalRemoved: 'Зорилго устгагдлаа',
@@ -1989,6 +2392,9 @@ export const MN_DICT: Translations = {
     loanUpdated: 'Зээл шинэчлэгдлээ',
     loanRemoved: 'Зээл устгагдлаа',
     loanPaymentRecorded: 'Зээлийн төлбөр бүртгэгдлээ',
+    loanAutoPaidTitle: (count) => `${count} зээлийн төлбөр автоматаар бүртгэгдлээ`,
+    loanAutoPaidDesc: (names) => `Гүйлгээнд нэмэгдэж үлдэгдэл хасагдсан: ${names}`,
+    balanceReconciledNote: 'Хуулгын эцсийн үлдэгдлийн тэнцүүлэлт',
     csvExported: 'CSV татагдлаа',
     csvExportedDesc: (count) => `${count} гүйлгээний файл татагдлаа.`,
     jsonExported: 'Бүрэн нөөцлөлт татагдлаа',
@@ -2051,6 +2457,7 @@ export function localizeCategoryName(
 const ACCOUNT_TYPE_MN: Record<AccountType, string> = {
   checking: 'Харилцах',
   savings: 'Хадгаламж',
+  virtual_card: 'Виртуал карт',
   credit: 'Зээлийн карт',
   cash: 'Бэлэн мөнгө',
   investment: 'Хөрөнгө оруулалт',
@@ -2059,6 +2466,7 @@ const ACCOUNT_TYPE_MN: Record<AccountType, string> = {
 const ACCOUNT_TYPE_EN: Record<AccountType, string> = {
   checking: 'Checking',
   savings: 'Savings',
+  virtual_card: 'Virtual Card',
   credit: 'Credit Card',
   cash: 'Cash',
   investment: 'Investment',
@@ -2099,6 +2507,7 @@ export function localizeRecurringGroup(
   language: LanguageCode
 ): string {
   const ts = getTranslations(language).subscriptions;
+  if (group === 'income') return ts.groupIncome;
   if (group === 'housing_utilities') return ts.groupHousingUtilities;
   if (group === 'memberships') return ts.groupMemberships;
   return ts.groupSubscriptions;

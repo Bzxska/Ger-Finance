@@ -77,7 +77,7 @@
         "type": {
           "type": "string",
           "description": "Account classification.",
-          "enum": ["checking", "savings", "credit", "cash", "investment"]
+          "enum": ["checking", "savings", "virtual_card", "credit", "cash", "investment"]
         },
         "currency": {
           "type": "string",
@@ -227,6 +227,16 @@
           "description": "Optional loan ID linked when logging a loan payment.",
           "maxLength": 128
         },
+        "goalId": {
+          "type": "string",
+          "description": "Optional savings goal ID linked when contributing to a goal.",
+          "maxLength": 128
+        },
+        "businessEntryId": {
+          "type": "string",
+          "description": "Optional business ledger entry ID mirrored in main transactions.",
+          "maxLength": 128
+        },
         "date": {
           "type": "string",
           "description": "ISO calendar date YYYY-MM-DD.",
@@ -296,7 +306,7 @@
     },
     "Subscription": {
       "title": "Subscription",
-      "description": "Recurring monthly or weekly fixed expense with billing schedule and reminder window.",
+      "description": "Recurring monthly or weekly fixed expense or recurring income (salary, business income, retainer) with schedule and reminder window.",
       "type": "object",
       "properties": {
         "uid": {
@@ -308,24 +318,29 @@
         },
         "name": {
           "type": "string",
-          "description": "Fixed or recurring expense name.",
+          "description": "Fixed or recurring item name.",
           "minLength": 1,
           "maxLength": 80
         },
+        "kind": {
+          "type": "string",
+          "description": "Whether this recurring schedule is an expense or an income (e.g., salary, business income).",
+          "enum": ["expense", "income"]
+        },
         "group": {
           "type": "string",
-          "description": "Recurring expense group classification.",
-          "enum": ["subscriptions", "memberships", "housing_utilities"]
+          "description": "Recurring schedule group classification.",
+          "enum": ["income", "subscriptions", "memberships", "housing_utilities"]
         },
         "frequency": {
           "type": "string",
-          "description": "Billing cadence.",
+          "description": "Billing or payout cadence.",
           "enum": ["monthly", "weekly"]
         },
         "subtype": {
           "type": "string",
-          "description": "Optional preset bill subtype.",
-          "enum": ["general", "rent", "electricity", "water", "internet", "phone", "fitness", "software"]
+          "description": "Optional preset subtype.",
+          "enum": ["general", "rent", "electricity", "water", "internet", "phone", "fitness", "software", "salary", "business", "freelance", "rental", "allowance"]
         },
         "amount": {
           "type": "number",
@@ -363,6 +378,14 @@
         "active": {
           "type": "boolean",
           "description": "Whether renewal reminders are active."
+        },
+        "totalMonths": {
+          "type": "integer",
+          "description": "Optional duration limit in monthly billing cycles (0 for ongoing, 1-120 for fixed months)."
+        },
+        "autoPay": {
+          "type": "boolean",
+          "description": "Whether renewal automatically creates an expense transaction on the renewal date."
         },
         "notes": {
           "type": "string",
@@ -429,6 +452,10 @@
           "type": "string",
           "description": "Optional linked account ID.",
           "maxLength": 128
+        },
+        "syncWithAccount": {
+          "type": "boolean",
+          "description": "Whether the goal currentAmount stays automatically synced to linkedAccountId balance."
         },
         "notes": {
           "type": "string",
@@ -502,6 +529,10 @@
           "type": "string",
           "description": "Optional payment account ID.",
           "maxLength": 128
+        },
+        "autoPay": {
+          "type": "boolean",
+          "description": "Whether monthly loan payment automatically logs an expense and reduces remainingBalance on dueDay."
         },
         "notes": {
           "type": "string",
@@ -633,6 +664,10 @@
           "type": "string",
           "description": "Optional linked bank account ID.",
           "maxLength": 128
+        },
+        "mirrorToLedger": {
+          "type": "boolean",
+          "description": "Whether this business entry is mirrored in the main Transactions ledger."
         },
         "createdAt": {
           "type": "string",

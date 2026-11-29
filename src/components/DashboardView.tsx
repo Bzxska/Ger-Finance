@@ -36,7 +36,9 @@ import {
   formatMonthLabel,
   formatWeekRangeLabel,
   formatYearLabel,
+  getEffectiveGoalCurrentAmount,
   getNormalizedRecurringFrequency,
+  getNormalizedRecurringKind,
   getNormalizedWeekday,
   getTransactionCurrency,
   getUpcomingRenewalAlerts,
@@ -226,7 +228,14 @@ export function DashboardView({
   );
 
   const totalGoalsSaved = goals.reduce(
-    (sum, g) => sum + convertCurrency(g.currentAmount, g.currency ?? currency, currency, exchangeRates),
+    (sum, g) =>
+      sum +
+      convertCurrency(
+        getEffectiveGoalCurrentAmount(g, accounts, exchangeRates, currency),
+        g.currency ?? currency,
+        currency,
+        exchangeRates
+      ),
     0
   );
   const totalGoalsTarget = goals.reduce(
@@ -248,7 +257,7 @@ export function DashboardView({
     );
 
   const recentTxs = sortTransactionsDesc(transactions).slice(0, 7);
-  const upcomingRenewals = getUpcomingRenewalAlerts(subscriptions);
+  const upcomingRenewals = getUpcomingRenewalAlerts(subscriptions, new Date(), transactions);
 
   const accountMap = new Map(accounts.map((a) => [a.id, a.name]));
   const categoryMap = new Map(categories.map((c) => [c.id, c]));
@@ -528,14 +537,21 @@ export function DashboardView({
 
           <div className="divide-y divide-[var(--ger-border)]">
             {upcomingRenewals.map((st) => {
-              const urgencyLabel =
-                st.daysUntilRenewal === 0
+              const isIncome = getNormalizedRecurringKind(st.subscription) === 'income';
+              const urgencyLabel = isIncome
+                ? st.daysUntilRenewal === 0
+                  ? tAll.subscriptions.arrivesToday
+                  : st.daysUntilRenewal === 1
+                    ? tAll.subscriptions.arrivesTomorrow
+                    : tAll.subscriptions.arrivesInDays(st.daysUntilRenewal)
+                : st.daysUntilRenewal === 0
                   ? t.renewsToday
                   : st.daysUntilRenewal === 1
                     ? t.renewsTomorrow
                     : t.renewsInDays(st.daysUntilRenewal);
-              const urgencyColor =
-                st.daysUntilRenewal === 0
+              const urgencyColor = isIncome
+                ? 'text-[var(--ger-positive)]'
+                : st.daysUntilRenewal === 0
                   ? 'text-[var(--ger-negative)]'
                   : 'text-[var(--ger-warning)]';
               const subCur =
@@ -583,12 +599,19 @@ export function DashboardView({
 
                   <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
                     <div className="text-right">
-                      <p className="text-sm font-semibold text-[var(--ger-ink)] font-num tabular-nums">
+                      <p
+                        className={`text-sm font-semibold font-num tabular-nums ${
+                          isIncome ? 'text-[var(--ger-positive)]' : 'text-[var(--ger-ink)]'
+                        }`}
+                      >
+                        {isIncome ? '+' : ''}
                         {formatCurrency(st.subscription.amount, subCur)}
                       </p>
                       {showApprox ? (
                         <p className="text-[11px] text-[var(--ger-muted)] font-num tabular-nums">
-                          {tAll.accounts.convertedApprox(formatCurrency(convertedSubAmt, currency))}
+                          {tAll.accounts.convertedApprox(
+                            `${isIncome ? '+' : ''}${formatCurrency(convertedSubAmt, currency)}`
+                          )}
                         </p>
                       ) : null}
                     </div>
@@ -597,7 +620,7 @@ export function DashboardView({
                       onClick={() => onRecordSubscriptionPayment(st.subscription)}
                       className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-1.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:border-[var(--ger-accent)]/50 transition-colors whitespace-nowrap shrink-0"
                     >
-                      {t.recordPayment}
+                      {isIncome ? tAll.subscriptions.logIncomeAction : t.recordPayment}
                     </button>
                   </div>
                 </div>

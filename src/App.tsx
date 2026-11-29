@@ -7,6 +7,7 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { DashboardView } from './components/DashboardView';
 import { GoalsView } from './components/GoalsView';
 import { LoansView } from './components/LoansView';
+import { RecurringIncomeView } from './components/RecurringIncomeView';
 import { SubscriptionsView } from './components/SubscriptionsView';
 import { OfflineIndicator } from './components/PWAInstallPrompt';
 import { SidebarLayout } from './components/SidebarLayout';
@@ -16,6 +17,7 @@ import { TransactionModal } from './components/TransactionModal';
 import { TransactionsView } from './components/TransactionsView';
 import { useFinanceWorkspace } from './hooks/useFinanceWorkspace';
 import {
+  Account,
   BackupPayload,
   Budget,
   Goal,
@@ -27,7 +29,13 @@ import {
   TransactionInput,
   ViewTab,
 } from './types/finance';
-import { getCycleMonthKey, getTodayISO, getWeekStartISO } from './utils/finance';
+import {
+  convertCurrency,
+  getCycleMonthKey,
+  getNormalizedRecurringKind,
+  getTodayISO,
+  getWeekStartISO,
+} from './utils/finance';
 import { getTranslations } from './utils/i18n';
 
 export default function App() {
@@ -82,7 +90,7 @@ export default function App() {
   const openRecordSubscriptionPayment = (sub: Subscription) => {
     setEditingTx(null);
     setPrefillTx({
-      type: 'expense',
+      type: getNormalizedRecurringKind(sub),
       amount: sub.amount,
       currency: sub.currency,
       merchant: sub.name,
@@ -91,6 +99,37 @@ export default function App() {
       recurringId: sub.id,
       date: getTodayISO(),
       notes: sub.notes,
+    });
+    setTxModalOpen(true);
+  };
+
+  const openQuickTopUpAccount = (targetAccount: Account, suggestedAmount: number) => {
+    const activeAccs = ws.accounts.filter((a) => !a.archived);
+    const targetCur = targetAccount.currency ?? ws.currency;
+    const fundingAcc =
+      activeAccs.find(
+        (a) => a.id !== targetAccount.id && (a.currency ?? ws.currency) === targetCur
+      ) ?? activeAccs.find((a) => a.id !== targetAccount.id);
+    const srcCur = fundingAcc?.currency ?? targetCur;
+    const converted = convertCurrency(
+      Math.max(0, suggestedAmount),
+      targetCur,
+      srcCur,
+      ws.exchangeRates
+    );
+    const roundedAmt = srcCur === 'MNT' ? Math.round(converted) : Math.round(converted * 100) / 100;
+
+    setEditingTx(null);
+    setPrefillTx({
+      type: 'transfer',
+      amount: roundedAmt > 0 ? roundedAmt : undefined,
+      currency: srcCur,
+      categoryId: 'transfer',
+      accountId: fundingAcc?.id ?? '',
+      toAccountId: targetAccount.id,
+      date: getTodayISO(),
+      merchant: targetAccount.name,
+      notes: '',
     });
     setTxModalOpen(true);
   };
@@ -199,6 +238,8 @@ export default function App() {
             accounts={ws.accounts}
             categories={ws.categories}
             transactions={ws.transactions}
+            subscriptions={ws.subscriptions}
+            loans={ws.loans}
             currency={ws.currency}
             exchangeRates={ws.exchangeRates}
             paydayDay={ws.paydayDay}
@@ -256,6 +297,31 @@ export default function App() {
             onToggleSubscriptionActive={ws.handleToggleSubscriptionActive}
             onRequestDeleteSubscription={setPendingDeleteSub}
             onRecordSubscriptionPayment={openRecordSubscriptionPayment}
+            onQuickTopUpAccount={openQuickTopUpAccount}
+            onOpenRecurringIncome={() => setActiveTab('recurring_income')}
+          />
+        ) : activeTab === 'recurring_income' ? (
+          <RecurringIncomeView
+            subscriptions={ws.subscriptions}
+            accounts={ws.accounts}
+            categories={ws.categories}
+            transactions={ws.transactions}
+            ventures={ws.ventures}
+            currency={ws.currency}
+            exchangeRates={ws.exchangeRates}
+            paydayDay={ws.paydayDay}
+            language={ws.language}
+            periodMode={periodMode}
+            selectedMonth={selectedMonth}
+            selectedWeekStartISO={selectedWeekStartISO}
+            onChangePeriodMode={setPeriodMode}
+            onChangeMonth={setSelectedMonth}
+            onChangeWeekStartISO={setSelectedWeekStartISO}
+            onSaveSubscription={ws.handleSaveSubscription}
+            onToggleSubscriptionActive={ws.handleToggleSubscriptionActive}
+            onRequestDeleteSubscription={setPendingDeleteSub}
+            onRecordSubscriptionPayment={openRecordSubscriptionPayment}
+            onOpenFixedExpenses={() => setActiveTab('subscriptions')}
           />
         ) : activeTab === 'goals' ? (
           <GoalsView
@@ -297,6 +363,8 @@ export default function App() {
             ventures={ws.ventures}
             invoices={ws.invoices}
             businessExpenses={ws.businessExpenses}
+            onSaveBusinessEntry={ws.handleSaveBusinessEntry}
+            onDeleteBusinessEntry={ws.handleDeleteBusinessEntry}
             onDeleteVentureWithCleanup={ws.handleDeleteVentureWithCleanup}
             t={t}
             addToast={ws.pushToast}
@@ -329,6 +397,7 @@ export default function App() {
             onChangeTheme={ws.handleChangeTheme}
             onSaveAccount={ws.handleSaveAccount}
             onToggleArchiveAccount={ws.handleToggleArchiveAccount}
+            onQuickTopUpAccount={openQuickTopUpAccount}
             onCreateCategory={ws.handleCreateCategory}
             onUpdateCategory={ws.handleUpdateCategory}
             onDeleteCategory={ws.handleDeleteCategory}
@@ -408,11 +477,23 @@ export default function App() {
 
       <ConfirmDialog
         open={Boolean(pendingDeleteSub)}
-        title={t.confirm.deleteSubTitle}
-        description={
-          pendingDeleteSub ? t.confirm.deleteSubDesc(pendingDeleteSub.name) : ''
+        title={
+          pendingDeleteSub && getNormalizedRecurringKind(pendingDeleteSub) === 'income'
+            ? t.confirm.deleteIncomeTitle
+            : t.confirm.deleteSubTitle
         }
-        confirmLabel={t.confirm.deleteSubConfirm}
+        description={
+          pendingDeleteSub
+            ? getNormalizedRecurringKind(pendingDeleteSub) === 'income'
+              ? t.confirm.deleteIncomeDesc(pendingDeleteSub.name)
+              : t.confirm.deleteSubDesc(pendingDeleteSub.name)
+            : ''
+        }
+        confirmLabel={
+          pendingDeleteSub && getNormalizedRecurringKind(pendingDeleteSub) === 'income'
+            ? t.confirm.deleteIncomeConfirm
+            : t.confirm.deleteSubConfirm
+        }
         cancelLabel={t.confirm.cancel}
         processingLabel={t.confirm.processing}
         busy={confirmBusy}

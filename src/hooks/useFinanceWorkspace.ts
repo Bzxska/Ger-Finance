@@ -7,8 +7,11 @@ import {
 } from 'firebase/auth';
 import { auth, googleProvider, testFirestoreConnection } from '../lib/firebase';
 import {
+  autoChargeSubscriptionAtomic,
+  autoPayLoanAtomic,
   contributeToGoalAtomic,
   createCustomCategory,
+  deleteBusinessExpense,
   deleteCategoryWithReassign,
   deleteGoal,
   deleteLoan,
@@ -22,6 +25,7 @@ import {
   recordLoanPaymentAtomic,
   removeBudget,
   saveAccount,
+  saveBusinessExpense,
   saveGoal,
   saveLoan,
   saveSubscription,
@@ -43,6 +47,11 @@ import {
   BackupPayload,
   BankCode,
   Budget,
+  BusinessCategory,
+  BusinessEntryType,
+  BusinessExpense,
+  BusinessInvoice,
+  BusinessVenture,
   Category,
   CategoryType,
   CurrencyCode,
@@ -62,9 +71,6 @@ import {
   Transaction,
   TransactionInput,
   UserProfile,
-  BusinessVenture,
-  BusinessInvoice,
-  BusinessExpense,
   VentureDeleteMode,
 } from '../types/finance';
 import {
@@ -73,11 +79,15 @@ import {
   computeDeleteBalanceDeltas,
   computeTransactionBalanceDeltas,
   convertCurrency,
+  getEffectiveGoalCurrentAmount,
   getMonthKey,
   getTodayISO,
   getUpcomingRenewalAlerts,
   resolveExchangeRates,
   shiftMonthKey,
+  shouldAutoChargeRecurringToday,
+  shouldAutoPayLoanToday,
+  syncLinkedGoalsList,
 } from '../utils/finance';
 import {
   FxSyncMeta,
@@ -568,6 +578,10 @@ export function useFinanceWorkspace(options?: {
 
   const sandboxInitRef = useRef(false);
   const notifiedRenewalsRef = useRef(false);
+  const autoChargeAttemptedRef = useRef<Set<string>>(new Set());
+  const autoChargeRunningRef = useRef(false);
+  const loanAutoPayAttemptedRef = useRef<Set<string>>(new Set());
+  const loanAutoPayRunningRef = useRef(false);
   const fxAutoAttemptedRef = useRef<string | null>(null);
   const fxSyncInFlightRef = useRef(false);
   const pendingThemeRef = useRef<ThemeMode | null>(null);
@@ -579,6 +593,11 @@ export function useFinanceWorkspace(options?: {
   const activeExchangeRates: ExchangeRatesMap = useMemo(
     () => resolveExchangeRates(profile?.exchangeRates),
     [profile?.exchangeRates]
+  );
+
+  const syncedGoalIds = useMemo(
+    () => goals.filter((g) => g.syncWithAccount && g.linkedAccountId).map((g) => g.id),
+    [goals]
   );
 
   // Synchronize HTML root light/dark/glass class and color-scheme
@@ -641,7 +660,7 @@ export function useFinanceWorkspace(options?: {
     if (loadingData || notifiedRenewalsRef.current) return;
     if (subscriptions.length === 0) return;
     notifiedRenewalsRef.current = true;
-    const due = getUpcomingRenewalAlerts(subscriptions);
+    const due = getUpcomingRenewalAlerts(subscriptions, new Date(), transactions);
     if (due.length > 0) {
       const t = getTranslations(activeLanguage);
       const summary = due
@@ -668,7 +687,363 @@ export function useFinanceWorkspace(options?: {
           : undefined
       );
     }
-  }, [loadingData, subscriptions, activeLanguage, pushToast]);
+  }, [loadingData, subscriptions, transactions, activeLanguage, pushToast]);
+
+  // Automatically log recurring expenses into Transactions on their renewal date (or when left on today)
+  useEffect(() => {
+    if (loadingData || autoChargeRunningRef.current) return;
+    if (!isAutostartSandbox && !user) return;
+    if (subscriptions.length === 0 || accounts.length === 0 || categories.length === 0) return;
+
+    const today = new Date();
+    const todayISO = getTodayISO(today);
+    const scopeKey = isAutostartSandbox ? 'sandbox_user' : user?.uid ?? '';
+    if (!scopeKey) return;
+
+    const candidates = subscriptions
+      .map((sub) => ({
+        sub,
+        check: shouldAutoChargeRecurringToday(sub, transactions, accounts, categories, today),
+      }))
+      .filter(({ sub, check }) => {
+        if (!check.eligible) return false;
+        const attemptKey = `${scopeKey}:${sub.id}:${check.chargeDateISO}`;
+        return !autoChargeAttemptedRef.current.has(attemptKey);
+      });
+
+    if (candidates.length === 0) return;
+
+    for (const { sub, check } of candidates) {
+      autoChargeAttemptedRef.current.add(`${scopeKey}:${sub.id}:${check.chargeDateISO}`);
+    }
+
+    const t = getTranslations(activeLanguage);
+    const expenseAutoNote = t.subscriptions.autoChargedTxNote;
+    const incomeAutoNote = t.subscriptions.autoDepositedTxNote;
+
+    if (isAutostartSandbox) {
+      const accountCurrencyMap = buildAccountCurrencyMap(accounts, activeCurrency);
+      const netDeltas: Record<string, number> = {};
+      const newTxs: Transaction[] = [];
+      const completedSubIds = new Set<string>();
+      const chargedExpenseNames: string[] = [];
+      const depositedIncomeNames: string[] = [];
+
+      for (const { sub, check } of candidates) {
+        const txCur: CurrencyCode =
+          sub.currency ?? accountCurrencyMap[check.accountId] ?? activeCurrency;
+        const roundedAmt = Math.round(sub.amount * 10000) / 10000;
+        const deltas = computeTransactionBalanceDeltas(
+          {
+            type: check.kind,
+            amount: roundedAmt,
+            currency: txCur,
+            accountId: check.accountId,
+            toAccountId: '',
+          },
+          null,
+          accountCurrencyMap,
+          activeExchangeRates,
+          activeCurrency
+        );
+        for (const [accId, d] of Object.entries(deltas)) {
+          netDeltas[accId] = Math.round(((netDeltas[accId] ?? 0) + d) * 10000) / 10000;
+        }
+
+        const autoNote = check.kind === 'income' ? incomeAutoNote : expenseAutoNote;
+        const combinedNotes = sub.notes?.trim()
+          ? `${autoNote} · ${sub.notes.trim()}`.slice(0, 500)
+          : autoNote;
+        const sanitizedSubId = sub.id.replace(/[^a-zA-Z0-9_\-]/g, '_');
+
+        newTxs.push({
+          id: `auto_${sanitizedSubId}_${check.chargeDateISO}`.slice(0, 128),
+          uid: 'sandbox_user',
+          type: check.kind,
+          amount: roundedAmt,
+          currency: txCur,
+          categoryId: check.categoryId,
+          accountId: check.accountId,
+          toAccountId: '',
+          recurringId: sub.id,
+          loanId: '',
+          date: todayISO,
+          merchant:
+            sub.name.trim().slice(0, 100) ||
+            (check.kind === 'income' ? 'Recurring Income' : 'Recurring Expense'),
+          notes: combinedNotes,
+          createdAtMs: Date.now(),
+        });
+
+        if (check.totalMonths > 0 && check.chargedCount + 1 >= check.totalMonths) {
+          completedSubIds.add(sub.id);
+        }
+        if (check.kind === 'income') {
+          depositedIncomeNames.push(sub.name);
+        } else {
+          chargedExpenseNames.push(sub.name);
+        }
+      }
+
+      if (newTxs.length > 0) {
+        const nextAccountsList = accounts.map((acc) => {
+          const delta = netDeltas[acc.id] ?? 0;
+          return delta === 0
+            ? acc
+            : { ...acc, balance: Math.round((acc.balance + delta) * 10000) / 10000 };
+        });
+        setAccounts(nextAccountsList);
+        setGoals((prevGoals) =>
+          syncLinkedGoalsList(prevGoals, nextAccountsList, activeExchangeRates, activeCurrency)
+        );
+        setTransactions((prev) => {
+          const existingIds = new Set(prev.map((tx) => tx.id));
+          const uniqueNew = newTxs.filter((tx) => !existingIds.has(tx.id));
+          return uniqueNew.length > 0 ? [...uniqueNew, ...prev] : prev;
+        });
+        if (completedSubIds.size > 0) {
+          setSubscriptions((prev) =>
+            prev.map((s) => (completedSubIds.has(s.id) ? { ...s, active: false } : s))
+          );
+        }
+        if (depositedIncomeNames.length > 0) {
+          pushToast(
+            'success',
+            t.toasts.incomeAutoDepositedTitle(depositedIncomeNames.length),
+            t.toasts.incomeAutoDepositedDesc(depositedIncomeNames.slice(0, 3).join(', '))
+          );
+        }
+        if (chargedExpenseNames.length > 0) {
+          pushToast(
+            'info',
+            t.toasts.subAutoChargedTitle(chargedExpenseNames.length),
+            t.toasts.subAutoChargedDesc(chargedExpenseNames.slice(0, 3).join(', '))
+          );
+        }
+      }
+      return;
+    }
+
+    if (!user) return;
+    autoChargeRunningRef.current = true;
+    void (async () => {
+      const chargedExpenseNames: string[] = [];
+      const depositedIncomeNames: string[] = [];
+      try {
+        for (const { sub, check } of candidates) {
+          const autoNote = check.kind === 'income' ? incomeAutoNote : expenseAutoNote;
+          const combinedNotes = sub.notes?.trim()
+            ? `${autoNote} · ${sub.notes.trim()}`.slice(0, 500)
+            : autoNote;
+          const didCharge = await autoChargeSubscriptionAtomic(
+            user.uid,
+            sub,
+            check.chargeDateISO,
+            check.accountId,
+            check.categoryId,
+            check.chargedCount,
+            combinedNotes,
+            syncedGoalIds
+          );
+          if (didCharge) {
+            if (check.kind === 'income') {
+              depositedIncomeNames.push(sub.name);
+            } else {
+              chargedExpenseNames.push(sub.name);
+            }
+          }
+        }
+        if (depositedIncomeNames.length > 0) {
+          pushToast(
+            'success',
+            t.toasts.incomeAutoDepositedTitle(depositedIncomeNames.length),
+            t.toasts.incomeAutoDepositedDesc(depositedIncomeNames.slice(0, 3).join(', '))
+          );
+        }
+        if (chargedExpenseNames.length > 0) {
+          pushToast(
+            'info',
+            t.toasts.subAutoChargedTitle(chargedExpenseNames.length),
+            t.toasts.subAutoChargedDesc(chargedExpenseNames.slice(0, 3).join(', '))
+          );
+        }
+      } catch {
+        // Error already reported via handleFirestoreError
+      } finally {
+        autoChargeRunningRef.current = false;
+      }
+    })();
+  }, [
+    loadingData,
+    isAutostartSandbox,
+    user,
+    subscriptions,
+    transactions,
+    accounts,
+    categories,
+    syncedGoalIds,
+    activeLanguage,
+    activeCurrency,
+    activeExchangeRates,
+    pushToast,
+  ]);
+
+  // Automatically pay loans linked to a bank account with autoPay enabled on their due day
+  useEffect(() => {
+    if (loadingData || loanAutoPayRunningRef.current) return;
+    if (!isAutostartSandbox && !user) return;
+    if (loans.length === 0 || accounts.length === 0 || categories.length === 0) return;
+
+    const today = new Date();
+    const scopeKey = isAutostartSandbox ? 'sandbox_user' : user?.uid ?? '';
+    if (!scopeKey) return;
+
+    const candidates = loans
+      .map((loan) => ({
+        loan,
+        check: shouldAutoPayLoanToday(loan, transactions, accounts, categories, today),
+      }))
+      .filter(({ loan, check }) => {
+        if (!check.eligible) return false;
+        const attemptKey = `${scopeKey}:${loan.id}:${check.chargeDateISO}`;
+        return !loanAutoPayAttemptedRef.current.has(attemptKey);
+      });
+
+    if (candidates.length === 0) return;
+
+    for (const { loan, check } of candidates) {
+      loanAutoPayAttemptedRef.current.add(`${scopeKey}:${loan.id}:${check.chargeDateISO}`);
+    }
+
+    const t = getTranslations(activeLanguage);
+    const autoLoanNote = t.goals.autoPaidLoanTxNote;
+
+    if (isAutostartSandbox) {
+      const accountCurrencyMap = buildAccountCurrencyMap(accounts, activeCurrency);
+      const netDeltas: Record<string, number> = {};
+      const loanPayMap: Record<string, number> = {};
+      const newTxs: Transaction[] = [];
+      const paidNames: string[] = [];
+
+      for (const { loan, check } of candidates) {
+        const accCur = accountCurrencyMap[check.accountId] ?? activeCurrency;
+        const debitInAccCur =
+          loan.currency === accCur
+            ? check.paymentAmount
+            : Math.round(
+                convertCurrency(check.paymentAmount, loan.currency, accCur, activeExchangeRates) *
+                  10000
+              ) / 10000;
+        netDeltas[check.accountId] =
+          Math.round(((netDeltas[check.accountId] ?? 0) - debitInAccCur) * 10000) / 10000;
+        loanPayMap[loan.id] = (loanPayMap[loan.id] ?? 0) + check.paymentAmount;
+
+        const sanitizedLoanId = loan.id.replace(/[^a-zA-Z0-9_\-]/g, '_');
+        newTxs.push({
+          id: `autoloan_${sanitizedLoanId}_${check.chargeDateISO}`.slice(0, 128),
+          uid: 'sandbox_user',
+          type: 'expense',
+          amount: debitInAccCur,
+          currency: accCur,
+          categoryId: check.categoryId,
+          accountId: check.accountId,
+          toAccountId: '',
+          recurringId: '',
+          loanId: loan.id,
+          goalId: '',
+          date: check.chargeDateISO,
+          merchant: loan.name.trim().slice(0, 100) || 'Loan Payment',
+          notes: autoLoanNote,
+          createdAtMs: Date.now(),
+        });
+        paidNames.push(loan.name);
+      }
+
+      if (newTxs.length > 0) {
+        const nextAccountsList = accounts.map((acc) => {
+          const delta = netDeltas[acc.id] ?? 0;
+          return delta === 0
+            ? acc
+            : { ...acc, balance: Math.round((acc.balance + delta) * 10000) / 10000 };
+        });
+        setAccounts(nextAccountsList);
+        setGoals((prevGoals) =>
+          syncLinkedGoalsList(prevGoals, nextAccountsList, activeExchangeRates, activeCurrency)
+        );
+        setLoans((prevLoans) =>
+          prevLoans.map((l) => {
+            const paid = loanPayMap[l.id] ?? 0;
+            return paid <= 0
+              ? l
+              : {
+                  ...l,
+                  remainingBalance: Math.max(
+                    0,
+                    Math.round((l.remainingBalance - paid) * 10000) / 10000
+                  ),
+                };
+          })
+        );
+        setTransactions((prev) => {
+          const existingIds = new Set(prev.map((tx) => tx.id));
+          const uniqueNew = newTxs.filter((tx) => !existingIds.has(tx.id));
+          return uniqueNew.length > 0 ? [...uniqueNew, ...prev] : prev;
+        });
+        pushToast(
+          'info',
+          t.toasts.loanAutoPaidTitle(paidNames.length),
+          t.toasts.loanAutoPaidDesc(paidNames.slice(0, 3).join(', '))
+        );
+      }
+      return;
+    }
+
+    if (!user) return;
+    loanAutoPayRunningRef.current = true;
+    void (async () => {
+      const paidNames: string[] = [];
+      try {
+        for (const { loan, check } of candidates) {
+          const didPay = await autoPayLoanAtomic(
+            user.uid,
+            loan,
+            check.chargeDateISO,
+            check.accountId,
+            check.categoryId,
+            autoLoanNote,
+            syncedGoalIds
+          );
+          if (didPay) {
+            paidNames.push(loan.name);
+          }
+        }
+        if (paidNames.length > 0) {
+          pushToast(
+            'info',
+            t.toasts.loanAutoPaidTitle(paidNames.length),
+            t.toasts.loanAutoPaidDesc(paidNames.slice(0, 3).join(', '))
+          );
+        }
+      } catch {
+        // Error already reported via handleFirestoreError
+      } finally {
+        loanAutoPayRunningRef.current = false;
+      }
+    })();
+  }, [
+    loadingData,
+    isAutostartSandbox,
+    user,
+    loans,
+    transactions,
+    accounts,
+    categories,
+    syncedGoalIds,
+    activeLanguage,
+    activeCurrency,
+    activeExchangeRates,
+    pushToast,
+  ]);
 
   // Real Firebase Auth & Firestore Subscriptions
   useEffect(() => {
@@ -684,6 +1059,8 @@ export function useFinanceWorkspace(options?: {
         unsubWorkspace = null;
       }
       notifiedRenewalsRef.current = false;
+      autoChargeAttemptedRef.current.clear();
+      loanAutoPayAttemptedRef.current.clear();
 
       setUser(firebaseUser);
       setAuthReady(true);
@@ -1102,14 +1479,88 @@ export function useFinanceWorkspace(options?: {
           activeExchangeRates,
           activeCurrency
         );
-        setAccounts((prev) =>
-          prev.map((acc) => {
-            const delta = deltas[acc.id] ?? 0;
-            return delta === 0
-              ? acc
-              : { ...acc, balance: Math.round((acc.balance + delta) * 10000) / 10000 };
-          })
-        );
+        const nextAccountsList = accounts.map((acc) => {
+          const delta = deltas[acc.id] ?? 0;
+          return delta === 0
+            ? acc
+            : { ...acc, balance: Math.round((acc.balance + delta) * 10000) / 10000 };
+        });
+        setAccounts(nextAccountsList);
+
+        const oldLoanId = (existingTx?.loanId ?? '').trim();
+        const newLoanId = (input.type === 'expense' ? (input.loanId ?? existingTx?.loanId ?? '') : '').trim();
+        if (oldLoanId || newLoanId) {
+          setLoans((prevLoans) =>
+            prevLoans.map((l) => {
+              let delta = 0;
+              if (existingTx && oldLoanId === l.id && existingTx.type === 'expense') {
+                const oldTxCur = existingTx.currency ?? accountCurrencyMap[existingTx.accountId] ?? activeCurrency;
+                delta += convertCurrency(existingTx.amount, oldTxCur, l.currency, activeExchangeRates);
+              }
+              if (newLoanId === l.id && input.type === 'expense') {
+                delta -= convertCurrency(input.amount, resolvedTxCur, l.currency, activeExchangeRates);
+              }
+              return Math.abs(delta) < 0.00001
+                ? l
+                : {
+                    ...l,
+                    remainingBalance: Math.max(0, Math.round((l.remainingBalance + delta) * 10000) / 10000),
+                  };
+            })
+          );
+        }
+
+        const oldGoalId = (existingTx?.goalId ?? '').trim();
+        const newGoalId = (input.type !== 'income' ? (input.goalId ?? existingTx?.goalId ?? '') : '').trim();
+        setGoals((prevGoals) => {
+          const afterManual = prevGoals.map((g) => {
+            if (g.syncWithAccount && g.linkedAccountId) return g;
+            let delta = 0;
+            if (existingTx && oldGoalId === g.id && existingTx.type !== 'income') {
+              const oldTxCur = existingTx.currency ?? accountCurrencyMap[existingTx.accountId] ?? activeCurrency;
+              delta -= convertCurrency(existingTx.amount, oldTxCur, g.currency, activeExchangeRates);
+            }
+            if (newGoalId === g.id && input.type !== 'income') {
+              delta += convertCurrency(input.amount, resolvedTxCur, g.currency, activeExchangeRates);
+            }
+            return Math.abs(delta) < 0.00001
+              ? g
+              : {
+                  ...g,
+                  currentAmount: Math.max(0, Math.round((g.currentAmount + delta) * 10000) / 10000),
+                };
+          });
+          return syncLinkedGoalsList(afterManual, nextAccountsList, activeExchangeRates, activeCurrency);
+        });
+
+        const linkedBizId = (input.businessEntryId ?? existingTx?.businessEntryId ?? '').trim();
+        let finalBizId = linkedBizId;
+        if (linkedBizId) {
+          if (input.type === 'transfer') {
+            finalBizId = '';
+            setBusinessExpenses((prevBiz) =>
+              prevBiz.map((b) => (b.id === linkedBizId ? { ...b, mirrorToLedger: false } : b))
+            );
+          } else {
+            setBusinessExpenses((prevBiz) =>
+              prevBiz.map((b) =>
+                b.id === linkedBizId
+                  ? {
+                      ...b,
+                      type: input.type === 'income' ? 'income' : 'expense',
+                      accountId: input.accountId,
+                      name: (input.merchant.trim() || 'Business Entry').slice(0, 80),
+                      amount: Math.round(input.amount * 10000) / 10000,
+                      currency: resolvedTxCur,
+                      date: input.date,
+                      notes: input.notes.trim().slice(0, 300),
+                    }
+                  : b
+              )
+            );
+          }
+        }
+
         if (existingTx) {
           setTransactions((prev) =>
             prev.map((item) =>
@@ -1123,7 +1574,9 @@ export function useFinanceWorkspace(options?: {
                     accountId: input.accountId,
                     toAccountId: input.type === 'transfer' ? input.toAccountId : '',
                     recurringId: input.recurringId ?? item.recurringId ?? '',
-                    loanId: input.loanId ?? item.loanId ?? '',
+                    loanId: input.type === 'expense' ? newLoanId : '',
+                    goalId: input.type !== 'income' ? newGoalId : '',
+                    businessEntryId: finalBizId,
                     date: input.date,
                     merchant: input.merchant,
                     notes: input.notes,
@@ -1143,7 +1596,9 @@ export function useFinanceWorkspace(options?: {
             accountId: input.accountId,
             toAccountId: input.type === 'transfer' ? input.toAccountId : '',
             recurringId: input.recurringId ?? '',
-            loanId: input.loanId ?? '',
+            loanId: input.type === 'expense' ? newLoanId : '',
+            goalId: input.type !== 'income' ? newGoalId : '',
+            businessEntryId: finalBizId,
             date: input.date,
             merchant: input.merchant,
             notes: input.notes,
@@ -1157,7 +1612,7 @@ export function useFinanceWorkspace(options?: {
 
       if (!user) return;
       try {
-        await saveTransactionAtomic(user.uid, input, existingTx, categories);
+        await saveTransactionAtomic(user.uid, input, existingTx, categories, syncedGoalIds);
         pushToast(
           'success',
           existingTx ? t.toasts.txUpdated : t.toasts.txSaved,
@@ -1178,6 +1633,7 @@ export function useFinanceWorkspace(options?: {
       activeExchangeRates,
       activeLanguage,
       categories,
+      syncedGoalIds,
       isAutostartSandbox,
       user,
       pushToast,
@@ -1195,14 +1651,52 @@ export function useFinanceWorkspace(options?: {
           activeExchangeRates,
           activeCurrency
         );
-        setAccounts((prev) =>
-          prev.map((acc) => {
-            const delta = deltas[acc.id] ?? 0;
-            return delta === 0
-              ? acc
-              : { ...acc, balance: Math.round((acc.balance + delta) * 10000) / 10000 };
-          })
-        );
+        const nextAccountsList = accounts.map((acc) => {
+          const delta = deltas[acc.id] ?? 0;
+          return delta === 0
+            ? acc
+            : { ...acc, balance: Math.round((acc.balance + delta) * 10000) / 10000 };
+        });
+        setAccounts(nextAccountsList);
+
+        const oldTxCur = tx.currency ?? accountCurrencyMap[tx.accountId] ?? activeCurrency;
+        if (tx.loanId && tx.type === 'expense') {
+          setLoans((prevLoans) =>
+            prevLoans.map((l) =>
+              l.id === tx.loanId
+                ? {
+                    ...l,
+                    remainingBalance: Math.max(
+                      0,
+                      Math.round(
+                        (l.remainingBalance +
+                          convertCurrency(tx.amount, oldTxCur, l.currency, activeExchangeRates)) *
+                          10000
+                      ) / 10000
+                    ),
+                  }
+                : l
+            )
+          );
+        }
+        setGoals((prevGoals) => {
+          const afterManual = prevGoals.map((g) => {
+            if (g.syncWithAccount && g.linkedAccountId) return g;
+            if (tx.goalId !== g.id || tx.type === 'income') return g;
+            const reverted = convertCurrency(tx.amount, oldTxCur, g.currency, activeExchangeRates);
+            return {
+              ...g,
+              currentAmount: Math.max(0, Math.round((g.currentAmount - reverted) * 10000) / 10000),
+            };
+          });
+          return syncLinkedGoalsList(afterManual, nextAccountsList, activeExchangeRates, activeCurrency);
+        });
+        if (tx.businessEntryId) {
+          setBusinessExpenses((prevBiz) =>
+            prevBiz.map((b) => (b.id === tx.businessEntryId ? { ...b, mirrorToLedger: false } : b))
+          );
+        }
+
         setTransactions((prev) => prev.filter((item) => item.id !== tx.id));
         pushToast('success', t.toasts.txDeleted, t.toasts.txBalanceRestored);
         return;
@@ -1210,13 +1704,22 @@ export function useFinanceWorkspace(options?: {
 
       if (!user) return;
       try {
-        await deleteTransactionAtomic(user.uid, tx);
+        await deleteTransactionAtomic(user.uid, tx, syncedGoalIds);
         pushToast('success', t.toasts.txDeleted, t.toasts.txBalanceRestored);
       } catch {
         pushToast('error', t.toasts.genericError);
       }
     },
-    [accounts, activeCurrency, activeExchangeRates, activeLanguage, isAutostartSandbox, user, pushToast]
+    [
+      accounts,
+      activeCurrency,
+      activeExchangeRates,
+      activeLanguage,
+      syncedGoalIds,
+      isAutostartSandbox,
+      user,
+      pushToast,
+    ]
   );
 
   const handleSaveAccount = useCallback(
@@ -1235,27 +1738,30 @@ export function useFinanceWorkspace(options?: {
       const t = getTranslations(activeLanguage);
       const nextCur = data.currency ?? existingAccount?.currency ?? activeCurrency;
       if (isAutostartSandbox) {
-        if (existingAccount) {
-          setAccounts((prev) =>
-            prev.map((a) => (a.id === existingAccount.id ? { ...a, ...data, currency: nextCur } : a))
-          );
-          pushToast('success', t.toasts.accUpdated, data.name);
-        } else {
-          setAccounts((prev) => [
-            ...prev,
-            {
-              id: generateSafeId('acc'),
-              uid: 'sandbox_user',
-              bankName: data.bankName ?? 'none',
-              customBankName: data.bankName === 'other' ? data.customBankName ?? '' : '',
-              accountNumber: data.accountNumber ?? '',
-              ...data,
-              currency: nextCur,
-              archived: false,
-            },
-          ]);
-          pushToast('success', t.toasts.accCreated, data.name);
-        }
+        const nextAccountsList = existingAccount
+          ? accounts.map((a) => (a.id === existingAccount.id ? { ...a, ...data, currency: nextCur } : a))
+          : [
+              ...accounts,
+              {
+                id: generateSafeId('acc'),
+                uid: 'sandbox_user',
+                bankName: data.bankName ?? ('none' as BankCode),
+                customBankName: data.bankName === 'other' ? data.customBankName ?? '' : '',
+                accountNumber: data.accountNumber ?? '',
+                ...data,
+                currency: nextCur,
+                archived: false,
+              },
+            ];
+        setAccounts(nextAccountsList);
+        setGoals((prevGoals) =>
+          syncLinkedGoalsList(prevGoals, nextAccountsList, activeExchangeRates, activeCurrency)
+        );
+        pushToast(
+          'success',
+          existingAccount ? t.toasts.accUpdated : t.toasts.accCreated,
+          data.name
+        );
         return;
       }
 
@@ -1271,7 +1777,7 @@ export function useFinanceWorkspace(options?: {
         pushToast('error', t.toasts.genericError);
       }
     },
-    [activeCurrency, activeLanguage, isAutostartSandbox, user, pushToast]
+    [accounts, activeCurrency, activeExchangeRates, activeLanguage, isAutostartSandbox, user, pushToast]
   );
 
   const handleToggleArchiveAccount = useCallback(
@@ -1311,6 +1817,7 @@ export function useFinanceWorkspace(options?: {
       if (isAutostartSandbox) {
         const accountCurrencyMap = buildAccountCurrencyMap(accounts, activeCurrency);
         const netDeltas: Record<string, number> = {};
+        const loanPayments: Record<string, number> = {};
         const newTxs: Transaction[] = [];
         for (const inp of inputs) {
           const resolvedCur = inp.currency ?? accountCurrencyMap[inp.accountId] ?? activeCurrency;
@@ -1324,6 +1831,18 @@ export function useFinanceWorkspace(options?: {
           for (const [accId, d] of Object.entries(rowDeltas)) {
             netDeltas[accId] = Math.round(((netDeltas[accId] ?? 0) + d) * 10000) / 10000;
           }
+          if (inp.type === 'expense' && inp.loanId?.trim()) {
+            const matchedLoan = loans.find((l) => l.id === inp.loanId?.trim());
+            if (matchedLoan) {
+              const converted = convertCurrency(
+                inp.amount,
+                resolvedCur,
+                matchedLoan.currency,
+                activeExchangeRates
+              );
+              loanPayments[matchedLoan.id] = (loanPayments[matchedLoan.id] ?? 0) + converted;
+            }
+          }
           newTxs.push({
             id: generateSafeId('tx'),
             uid: 'sandbox_user',
@@ -1333,21 +1852,41 @@ export function useFinanceWorkspace(options?: {
             categoryId: inp.categoryId,
             accountId: inp.accountId,
             toAccountId: inp.toAccountId || '',
-            recurringId: '',
-            loanId: '',
+            recurringId: inp.recurringId ?? '',
+            loanId: inp.type === 'expense' ? (inp.loanId ?? '') : '',
+            goalId: inp.goalId ?? '',
+            businessEntryId: inp.businessEntryId ?? '',
             date: inp.date,
             merchant: inp.merchant,
             notes: inp.notes,
             createdAtMs: Date.now(),
           });
         }
-        setAccounts((prev) =>
-          prev.map((acc) => {
-            const delta = netDeltas[acc.id] ?? 0;
-            return delta === 0
-              ? acc
-              : { ...acc, balance: Math.round((acc.balance + delta) * 10000) / 10000 };
-          })
+        const nextAccountsList = accounts.map((acc) => {
+          const delta = netDeltas[acc.id] ?? 0;
+          return delta === 0
+            ? acc
+            : { ...acc, balance: Math.round((acc.balance + delta) * 10000) / 10000 };
+        });
+        setAccounts(nextAccountsList);
+        if (Object.keys(loanPayments).length > 0) {
+          setLoans((prevLoans) =>
+            prevLoans.map((l) => {
+              const pay = loanPayments[l.id] ?? 0;
+              return pay <= 0
+                ? l
+                : {
+                    ...l,
+                    remainingBalance: Math.max(
+                      0,
+                      Math.round((l.remainingBalance - pay) * 10000) / 10000
+                    ),
+                  };
+            })
+          );
+        }
+        setGoals((prevGoals) =>
+          syncLinkedGoalsList(prevGoals, nextAccountsList, activeExchangeRates, activeCurrency)
         );
         setTransactions((prev) => [...newTxs, ...prev]);
         pushToast('success', t.toasts.csvImported, t.toasts.csvImportedDesc(newTxs.length));
@@ -1356,7 +1895,7 @@ export function useFinanceWorkspace(options?: {
 
       if (!user) return 0;
       try {
-        const count = await importTransactionsBatchAtomic(user.uid, inputs);
+        const count = await importTransactionsBatchAtomic(user.uid, inputs, syncedGoalIds);
         pushToast('success', t.toasts.csvImported, t.toasts.csvImportedDesc(count));
         return count;
       } catch (error) {
@@ -1368,7 +1907,17 @@ export function useFinanceWorkspace(options?: {
         throw error;
       }
     },
-    [accounts, activeCurrency, activeExchangeRates, activeLanguage, isAutostartSandbox, user, pushToast]
+    [
+      accounts,
+      activeCurrency,
+      activeExchangeRates,
+      activeLanguage,
+      loans,
+      syncedGoalIds,
+      isAutostartSandbox,
+      user,
+      pushToast,
+    ]
   );
 
   const handleCreateCategory = useCallback(
@@ -1510,11 +2059,23 @@ export function useFinanceWorkspace(options?: {
   const handleSaveSubscription = useCallback(
     async (data: SubscriptionInput, existing?: Subscription | null) => {
       const t = getTranslations(activeLanguage);
+      const isIncome = data.kind === 'income' || data.group === 'income';
       const resolvedCur =
         data.currency ??
         accounts.find((a) => a.id === data.accountId)?.currency ??
         existing?.currency ??
         activeCurrency;
+
+      // Allow immediate auto-charge / auto-deposit evaluation if an edited schedule's date or account changed to today
+      if (existing) {
+        const prefix = `:${existing.id}:`;
+        for (const key of Array.from(autoChargeAttemptedRef.current)) {
+          if (key.includes(prefix)) {
+            autoChargeAttemptedRef.current.delete(key);
+          }
+        }
+      }
+
       if (isAutostartSandbox) {
         if (existing) {
           setSubscriptions((prev) =>
@@ -1522,20 +2083,30 @@ export function useFinanceWorkspace(options?: {
               s.id === existing.id ? { ...s, ...data, currency: resolvedCur } : s
             )
           );
-          pushToast('success', t.toasts.subUpdated, data.name);
+          pushToast('success', isIncome ? t.toasts.incomeUpdated : t.toasts.subUpdated, data.name);
         } else {
           setSubscriptions((prev) => [
             ...prev,
             { id: generateSafeId('sub'), uid: 'sandbox_user', ...data, currency: resolvedCur },
           ]);
-          pushToast('success', t.toasts.subSaved, data.name);
+          pushToast('success', isIncome ? t.toasts.incomeSaved : t.toasts.subSaved, data.name);
         }
         return;
       }
       if (!user) return;
       try {
         await saveSubscription(user.uid, { ...data, currency: resolvedCur }, existing);
-        pushToast('success', existing ? t.toasts.subUpdated : t.toasts.subSaved, data.name);
+        pushToast(
+          'success',
+          existing
+            ? isIncome
+              ? t.toasts.incomeUpdated
+              : t.toasts.subUpdated
+            : isIncome
+              ? t.toasts.incomeSaved
+              : t.toasts.subSaved,
+          data.name
+        );
       } catch {
         pushToast('error', t.toasts.genericError);
       }
@@ -1546,18 +2117,47 @@ export function useFinanceWorkspace(options?: {
   const handleToggleSubscriptionActive = useCallback(
     async (sub: Subscription) => {
       const t = getTranslations(activeLanguage);
+      const isIncome = sub.kind === 'income' || sub.group === 'income';
       const nextActive = !sub.active;
+      if (nextActive) {
+        const prefix = `:${sub.id}:`;
+        for (const key of Array.from(autoChargeAttemptedRef.current)) {
+          if (key.includes(prefix)) {
+            autoChargeAttemptedRef.current.delete(key);
+          }
+        }
+      }
       if (isAutostartSandbox) {
         setSubscriptions((prev) =>
           prev.map((s) => (s.id === sub.id ? { ...s, active: nextActive } : s))
         );
-        pushToast('success', nextActive ? t.toasts.subResumed : t.toasts.subPaused, sub.name);
+        pushToast(
+          'success',
+          nextActive
+            ? isIncome
+              ? t.toasts.incomeResumed
+              : t.toasts.subResumed
+            : isIncome
+              ? t.toasts.incomePaused
+              : t.toasts.subPaused,
+          sub.name
+        );
         return;
       }
       if (!user) return;
       try {
         await toggleSubscriptionActive(user.uid, sub.id, nextActive);
-        pushToast('success', nextActive ? t.toasts.subResumed : t.toasts.subPaused, sub.name);
+        pushToast(
+          'success',
+          nextActive
+            ? isIncome
+              ? t.toasts.incomeResumed
+              : t.toasts.subResumed
+            : isIncome
+              ? t.toasts.incomePaused
+              : t.toasts.subPaused,
+          sub.name
+        );
       } catch {
         pushToast('error', t.toasts.genericError);
       }
@@ -1568,31 +2168,52 @@ export function useFinanceWorkspace(options?: {
   const handleDeleteSubscription = useCallback(
     async (subId: string) => {
       const t = getTranslations(activeLanguage);
+      const target = subscriptions.find((s) => s.id === subId);
+      const isIncome = target ? target.kind === 'income' || target.group === 'income' : false;
       if (isAutostartSandbox) {
         setSubscriptions((prev) => prev.filter((s) => s.id !== subId));
-        pushToast('success', t.toasts.subRemoved);
+        pushToast('success', isIncome ? t.toasts.incomeRemoved : t.toasts.subRemoved);
         return;
       }
       if (!user) return;
       try {
         await deleteSubscription(user.uid, subId);
-        pushToast('success', t.toasts.subRemoved);
+        pushToast('success', isIncome ? t.toasts.incomeRemoved : t.toasts.subRemoved);
       } catch {
         pushToast('error', t.toasts.genericError);
       }
     },
-    [activeLanguage, isAutostartSandbox, user, pushToast]
+    [activeLanguage, isAutostartSandbox, subscriptions, user, pushToast]
   );
 
   const handleSaveGoal = useCallback(
     async (data: GoalInput, existing?: Goal | null) => {
       const t = getTranslations(activeLanguage);
       if (isAutostartSandbox) {
+        const syncedAmount =
+          data.syncWithAccount && data.linkedAccountId
+            ? getEffectiveGoalCurrentAmount(
+                { ...data, syncWithAccount: true },
+                accounts,
+                activeExchangeRates,
+                activeCurrency
+              )
+            : data.currentAmount;
+        const normalizedGoalData: GoalInput = {
+          ...data,
+          syncWithAccount: Boolean(data.syncWithAccount && data.linkedAccountId),
+          currentAmount: syncedAmount,
+        };
         if (existing) {
-          setGoals((prev) => prev.map((g) => (g.id === existing.id ? { ...g, ...data } : g)));
+          setGoals((prev) =>
+            prev.map((g) => (g.id === existing.id ? { ...g, ...normalizedGoalData } : g))
+          );
           pushToast('success', t.toasts.goalUpdated, data.name);
         } else {
-          setGoals((prev) => [...prev, { id: generateSafeId('goal'), uid: 'sandbox_user', ...data }]);
+          setGoals((prev) => [
+            ...prev,
+            { id: generateSafeId('goal'), uid: 'sandbox_user', ...normalizedGoalData },
+          ]);
           pushToast('success', t.toasts.goalSaved, data.name);
         }
         return;
@@ -1605,7 +2226,7 @@ export function useFinanceWorkspace(options?: {
         pushToast('error', t.toasts.genericError);
       }
     },
-    [activeLanguage, isAutostartSandbox, user, pushToast]
+    [accounts, activeCurrency, activeExchangeRates, activeLanguage, isAutostartSandbox, user, pushToast]
   );
 
   const handleContributeToGoal = useCallback(
@@ -1616,28 +2237,67 @@ export function useFinanceWorkspace(options?: {
       options?: GoalContributionOptions
     ) => {
       const t = getTranslations(activeLanguage);
+      const mode = options?.mode ?? (deductAccountId ? 'expense' : 'adjust');
       if (isAutostartSandbox) {
-        setGoals((prev) =>
-          prev.map((g) =>
-            g.id === goal.id
-              ? { ...g, currentAmount: Math.round((g.currentAmount + addAmount) * 10000) / 10000 }
-              : g
-          )
-        );
-        if (deductAccountId) {
-          const fundingAcc = accounts.find((a) => a.id === deductAccountId);
+        const sourceId =
+          mode === 'transfer'
+            ? (options?.sourceAccountId || deductAccountId || '').trim()
+            : mode === 'expense'
+              ? (deductAccountId || '').trim()
+              : '';
+        const destId = mode === 'transfer' ? (goal.linkedAccountId || '').trim() : '';
+
+        let nextAccountsList = accounts;
+        if (mode === 'transfer' && sourceId && destId && sourceId !== destId) {
+          const srcAcc = accounts.find((a) => a.id === sourceId);
+          const dstAcc = accounts.find((a) => a.id === destId);
+          const srcCur = srcAcc?.currency ?? activeCurrency;
+          const dstCur = dstAcc?.currency ?? activeCurrency;
+          const debitSrc =
+            Math.round(convertCurrency(addAmount, goal.currency, srcCur, activeExchangeRates) * 10000) /
+            10000;
+          const creditDst =
+            Math.round(convertCurrency(addAmount, goal.currency, dstCur, activeExchangeRates) * 10000) /
+            10000;
+          nextAccountsList = accounts.map((acc) => {
+            if (acc.id === sourceId) {
+              return { ...acc, balance: Math.round((acc.balance - debitSrc) * 10000) / 10000 };
+            }
+            if (acc.id === destId) {
+              return { ...acc, balance: Math.round((acc.balance + creditDst) * 10000) / 10000 };
+            }
+            return acc;
+          });
+          setAccounts(nextAccountsList);
+          const newTx: Transaction = {
+            id: generateSafeId('tx'),
+            uid: 'sandbox_user',
+            type: 'transfer',
+            amount: debitSrc,
+            currency: srcCur,
+            categoryId: 'transfer',
+            accountId: sourceId,
+            toAccountId: destId,
+            goalId: goal.id,
+            date: options?.dateISO || getTodayISO(),
+            merchant: goal.name,
+            notes: options?.notes || 'Goal contribution',
+            createdAtMs: Date.now(),
+          };
+          setTransactions((prev) => [newTx, ...prev]);
+        } else if (mode === 'expense' && sourceId) {
+          const fundingAcc = accounts.find((a) => a.id === sourceId);
           const accCur = fundingAcc?.currency ?? activeCurrency;
           const debitAmt =
             Math.round(
               convertCurrency(addAmount, goal.currency, accCur, activeExchangeRates) * 10000
             ) / 10000;
-          setAccounts((prev) =>
-            prev.map((acc) =>
-              acc.id === deductAccountId
-                ? { ...acc, balance: Math.round((acc.balance - debitAmt) * 10000) / 10000 }
-                : acc
-            )
+          nextAccountsList = accounts.map((acc) =>
+            acc.id === sourceId
+              ? { ...acc, balance: Math.round((acc.balance - debitAmt) * 10000) / 10000 }
+              : acc
           );
+          setAccounts(nextAccountsList);
           const newTx: Transaction = {
             id: generateSafeId('tx'),
             uid: 'sandbox_user',
@@ -1645,8 +2305,9 @@ export function useFinanceWorkspace(options?: {
             amount: debitAmt,
             currency: accCur,
             categoryId: options?.categoryId || 'cat_housing',
-            accountId: deductAccountId,
+            accountId: sourceId,
             toAccountId: '',
+            goalId: goal.id,
             date: options?.dateISO || getTodayISO(),
             merchant: goal.name,
             notes: options?.notes || 'Goal contribution',
@@ -1654,18 +2315,43 @@ export function useFinanceWorkspace(options?: {
           };
           setTransactions((prev) => [newTx, ...prev]);
         }
+
+        setGoals((prev) => {
+          const updatedPrimary = prev.map((g) =>
+            g.id === goal.id
+              ? { ...g, currentAmount: Math.round((g.currentAmount + addAmount) * 10000) / 10000 }
+              : g
+          );
+          return syncLinkedGoalsList(updatedPrimary, nextAccountsList, activeExchangeRates, activeCurrency);
+        });
         pushToast('success', t.toasts.goalContributed, goal.name);
         return;
       }
       if (!user) return;
       try {
-        await contributeToGoalAtomic(user.uid, goal.id, addAmount, deductAccountId, options);
+        await contributeToGoalAtomic(
+          user.uid,
+          goal.id,
+          addAmount,
+          deductAccountId,
+          options,
+          syncedGoalIds
+        );
         pushToast('success', t.toasts.goalContributed, goal.name);
       } catch {
         pushToast('error', t.toasts.genericError);
       }
     },
-    [accounts, activeCurrency, activeExchangeRates, activeLanguage, isAutostartSandbox, user, pushToast]
+    [
+      accounts,
+      activeCurrency,
+      activeExchangeRates,
+      activeLanguage,
+      syncedGoalIds,
+      isAutostartSandbox,
+      user,
+      pushToast,
+    ]
   );
 
   const handleDeleteGoal = useCallback(
@@ -1691,11 +2377,15 @@ export function useFinanceWorkspace(options?: {
     async (data: LoanInput, existing?: Loan | null) => {
       const t = getTranslations(activeLanguage);
       if (isAutostartSandbox) {
+        const normalized: LoanInput = { ...data, autoPay: data.autoPay === true };
         if (existing) {
-          setLoans((prev) => prev.map((l) => (l.id === existing.id ? { ...l, ...data } : l)));
+          setLoans((prev) => prev.map((l) => (l.id === existing.id ? { ...l, ...normalized } : l)));
           pushToast('success', t.toasts.loanUpdated, data.name);
         } else {
-          setLoans((prev) => [...prev, { id: generateSafeId('loan'), uid: 'sandbox_user', ...data }]);
+          setLoans((prev) => [
+            ...prev,
+            { id: generateSafeId('loan'), uid: 'sandbox_user', ...normalized },
+          ]);
           pushToast('success', t.toasts.loanSaved, data.name);
         }
         return;
@@ -1740,12 +2430,14 @@ export function useFinanceWorkspace(options?: {
           const debitAmt =
             Math.round(convertCurrency(paymentAmount, loan.currency, accCur, activeExchangeRates) * 10000) /
             10000;
-          setAccounts((prev) =>
-            prev.map((acc) =>
-              acc.id === payFromAccountId
-                ? { ...acc, balance: Math.round((acc.balance - debitAmt) * 10000) / 10000 }
-                : acc
-            )
+          const nextAccountsList = accounts.map((acc) =>
+            acc.id === payFromAccountId
+              ? { ...acc, balance: Math.round((acc.balance - debitAmt) * 10000) / 10000 }
+              : acc
+          );
+          setAccounts(nextAccountsList);
+          setGoals((prevGoals) =>
+            syncLinkedGoalsList(prevGoals, nextAccountsList, activeExchangeRates, activeCurrency)
           );
           const newTx: Transaction = {
             id: generateSafeId('tx'),
@@ -1775,7 +2467,8 @@ export function useFinanceWorkspace(options?: {
           paymentAmount,
           dateISO,
           payFromAccountId,
-          categoryId
+          categoryId,
+          syncedGoalIds
         );
         pushToast('success', t.toasts.loanPaymentRecorded, loan.name);
       } catch {
@@ -1787,6 +2480,7 @@ export function useFinanceWorkspace(options?: {
       activeCurrency,
       activeExchangeRates,
       activeLanguage,
+      syncedGoalIds,
       isAutostartSandbox,
       user,
       pushToast,
@@ -1856,6 +2550,138 @@ export function useFinanceWorkspace(options?: {
     [activeLanguage, isAutostartSandbox, user, pushToast]
   );
 
+  const handleSaveBusinessEntry = useCallback(
+    async (
+      data: {
+        ventureId: string;
+        type?: BusinessEntryType;
+        accountId?: string;
+        name: string;
+        amount: number;
+        currency: CurrencyCode;
+        category: BusinessCategory;
+        date: string;
+        taxDeductible: boolean;
+        mirrorToLedger?: boolean;
+        notes: string;
+      },
+      existing?: BusinessExpense | null
+    ) => {
+      if (isAutostartSandbox) {
+        const id = existing ? existing.id : generateSafeId(data.type === 'income' ? 'binc' : 'bexp');
+        const entryType: BusinessEntryType = data.type === 'income' ? 'income' : 'expense';
+        const cleanAccId = (data.accountId ?? '').trim();
+        const oldAccId = (existing?.accountId ?? '').trim();
+        const shouldMirror = Boolean(data.mirrorToLedger && cleanAccId);
+        const mirrorTxId = `btx_${id}`.slice(0, 128);
+        const mirrorCatId = entryType === 'income' ? 'cat_salary' : 'cat_food';
+
+        const deltas: Record<string, number> = {};
+        if (existing && oldAccId) {
+          const oldAcc = accounts.find((a) => a.id === oldAccId);
+          const oldAccCur = oldAcc?.currency ?? activeCurrency;
+          const oldConverted = convertCurrency(existing.amount, existing.currency, oldAccCur, activeExchangeRates);
+          deltas[oldAccId] = (deltas[oldAccId] ?? 0) + (existing.type === 'income' ? -oldConverted : oldConverted);
+        }
+        if (cleanAccId) {
+          const newAcc = accounts.find((a) => a.id === cleanAccId);
+          const newAccCur = newAcc?.currency ?? activeCurrency;
+          const newConverted = convertCurrency(data.amount, data.currency, newAccCur, activeExchangeRates);
+          deltas[cleanAccId] = (deltas[cleanAccId] ?? 0) + (entryType === 'income' ? newConverted : -newConverted);
+        }
+
+        const nextAccountsList = accounts.map((acc) => {
+          const delta = deltas[acc.id] ?? 0;
+          return delta === 0
+            ? acc
+            : { ...acc, balance: Math.round((acc.balance + delta) * 10000) / 10000 };
+        });
+        setAccounts(nextAccountsList);
+        setGoals((prevGoals) =>
+          syncLinkedGoalsList(prevGoals, nextAccountsList, activeExchangeRates, activeCurrency)
+        );
+
+        const nextEntry: BusinessExpense = {
+          id,
+          uid: 'sandbox_user',
+          ventureId: data.ventureId || '',
+          type: entryType,
+          accountId: cleanAccId,
+          name: data.name.trim().slice(0, 80),
+          amount: Math.round(data.amount * 10000) / 10000,
+          currency: data.currency,
+          category: data.category,
+          date: data.date,
+          taxDeductible: Boolean(data.taxDeductible),
+          mirrorToLedger: shouldMirror,
+          notes: data.notes.trim().slice(0, 300),
+          createdAtMs: existing?.createdAtMs ?? Date.now(),
+        };
+        setBusinessExpenses((prev) =>
+          existing ? prev.map((b) => (b.id === existing.id ? nextEntry : b)) : [nextEntry, ...prev]
+        );
+
+        setTransactions((prev) => {
+          const filtered = prev.filter((tx) => tx.id !== mirrorTxId);
+          if (!shouldMirror) return filtered;
+          const mirrorTx: Transaction = {
+            id: mirrorTxId,
+            uid: 'sandbox_user',
+            type: entryType,
+            amount: nextEntry.amount,
+            currency: nextEntry.currency,
+            categoryId: mirrorCatId,
+            accountId: cleanAccId,
+            toAccountId: '',
+            businessEntryId: id,
+            date: nextEntry.date,
+            merchant: nextEntry.name,
+            notes: nextEntry.notes,
+            createdAtMs: Date.now(),
+          };
+          return [mirrorTx, ...filtered];
+        });
+        return;
+      }
+
+      if (!user) return;
+      await saveBusinessExpense(user.uid, data, existing, syncedGoalIds);
+    },
+    [accounts, activeCurrency, activeExchangeRates, isAutostartSandbox, syncedGoalIds, user]
+  );
+
+  const handleDeleteBusinessEntry = useCallback(
+    async (entryId: string) => {
+      if (isAutostartSandbox) {
+        const entry = businessExpenses.find((b) => b.id === entryId);
+        const linkedAccId = (entry?.accountId ?? '').trim();
+        let nextAccountsList = accounts;
+        if (entry && linkedAccId) {
+          const targetAcc = accounts.find((a) => a.id === linkedAccId);
+          const accCur = targetAcc?.currency ?? activeCurrency;
+          const conv = convertCurrency(entry.amount, entry.currency, accCur, activeExchangeRates);
+          const rev = entry.type === 'income' ? -conv : conv;
+          nextAccountsList = accounts.map((acc) =>
+            acc.id === linkedAccId
+              ? { ...acc, balance: Math.round((acc.balance + rev) * 10000) / 10000 }
+              : acc
+          );
+          setAccounts(nextAccountsList);
+        }
+        setGoals((prevGoals) =>
+          syncLinkedGoalsList(prevGoals, nextAccountsList, activeExchangeRates, activeCurrency)
+        );
+        const mirrorTxId = `btx_${entryId}`.slice(0, 128);
+        setTransactions((prev) => prev.filter((tx) => tx.id !== mirrorTxId && tx.businessEntryId !== entryId));
+        setBusinessExpenses((prev) => prev.filter((b) => b.id !== entryId));
+        return;
+      }
+      if (!user) return;
+      await deleteBusinessExpense(user.uid, entryId, syncedGoalIds);
+    },
+    [accounts, activeCurrency, activeExchangeRates, businessExpenses, isAutostartSandbox, syncedGoalIds, user]
+  );
+
   const handleDeleteVentureWithCleanup = useCallback(
     async (ventureId: string, mode: VentureDeleteMode) => {
       const t = getTranslations(activeLanguage);
@@ -1866,6 +2692,7 @@ export function useFinanceWorkspace(options?: {
           );
         } else {
           const linked = businessExpenses.filter((b) => b.ventureId === ventureId);
+          const linkedEntryIds = new Set(linked.map((b) => b.id));
           const deltas: Record<string, number> = {};
           for (const item of linked) {
             if (!item.accountId) continue;
@@ -1875,13 +2702,18 @@ export function useFinanceWorkspace(options?: {
             const rev = item.type === 'income' ? -conv : conv;
             deltas[item.accountId] = Math.round(((deltas[item.accountId] ?? 0) + rev) * 10000) / 10000;
           }
-          setAccounts((prev) =>
-            prev.map((acc) => {
-              const delta = deltas[acc.id] ?? 0;
-              return delta === 0
-                ? acc
-                : { ...acc, balance: Math.round((acc.balance + delta) * 10000) / 10000 };
-            })
+          const nextAccountsList = accounts.map((acc) => {
+            const delta = deltas[acc.id] ?? 0;
+            return delta === 0
+              ? acc
+              : { ...acc, balance: Math.round((acc.balance + delta) * 10000) / 10000 };
+          });
+          setAccounts(nextAccountsList);
+          setGoals((prevGoals) =>
+            syncLinkedGoalsList(prevGoals, nextAccountsList, activeExchangeRates, activeCurrency)
+          );
+          setTransactions((prev) =>
+            prev.filter((tx) => !tx.businessEntryId || !linkedEntryIds.has(tx.businessEntryId))
           );
           setBusinessExpenses((prev) => prev.filter((item) => item.ventureId !== ventureId));
         }
@@ -1896,7 +2728,7 @@ export function useFinanceWorkspace(options?: {
 
       if (!user) return;
       try {
-        await deleteVentureWithCleanup(user.uid, ventureId, mode);
+        await deleteVentureWithCleanup(user.uid, ventureId, mode, syncedGoalIds);
         pushToast(
           'success',
           mode === 'reassign' ? t.toasts.ventureReassigned : t.toasts.ventureEntriesDeleted
@@ -1905,7 +2737,17 @@ export function useFinanceWorkspace(options?: {
         pushToast('error', t.toasts.genericError);
       }
     },
-    [accounts, activeCurrency, activeExchangeRates, activeLanguage, businessExpenses, isAutostartSandbox, user, pushToast]
+    [
+      accounts,
+      activeCurrency,
+      activeExchangeRates,
+      activeLanguage,
+      businessExpenses,
+      syncedGoalIds,
+      isAutostartSandbox,
+      user,
+      pushToast,
+    ]
   );
 
   const effectiveUser = isAutostartSandbox
@@ -1979,6 +2821,8 @@ export function useFinanceWorkspace(options?: {
     handleSaveLoan,
     handleRecordLoanPayment,
     handleDeleteLoan,
+    handleSaveBusinessEntry,
+    handleDeleteBusinessEntry,
     handleDeleteVentureWithCleanup,
     handleImportBackup,
   };

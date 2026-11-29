@@ -73,8 +73,12 @@ service cloud.firestore {
       return bankName is string && bankName in ['khan', 'tdb', 'golomt', 'xac', 'state', 'mbank', 'bogd', 'capitron', 'arig', 'transbank', 'other', 'none'];
     }
 
+    function isValidRecurringKind(kind) {
+      return kind is string && kind in ['expense', 'income'];
+    }
+
     function isValidRecurringGroup(group) {
-      return group is string && group in ['subscriptions', 'memberships', 'housing_utilities'];
+      return group is string && group in ['income', 'subscriptions', 'memberships', 'housing_utilities'];
     }
 
     function isValidRecurringFrequency(frequency) {
@@ -82,7 +86,7 @@ service cloud.firestore {
     }
 
     function isValidRecurringSubtype(subtype) {
-      return subtype is string && subtype in ['general', 'rent', 'electricity', 'water', 'internet', 'phone', 'fitness', 'software'];
+      return subtype is string && subtype in ['general', 'rent', 'electricity', 'water', 'internet', 'phone', 'fitness', 'software', 'salary', 'business', 'freelance', 'rental', 'allowance'];
     }
 
     function isValidGoalCategory(category) {
@@ -132,7 +136,7 @@ service cloud.firestore {
         && data.name.size() >= 1
         && data.name.size() <= 60
         && data.type is string
-        && data.type in ['checking', 'savings', 'credit', 'cash', 'investment']
+        && data.type in ['checking', 'savings', 'virtual_card', 'credit', 'cash', 'investment']
         && (!('currency' in data) || isValidCurrency(data.currency))
         && (!('bankName' in data) || isValidBankName(data.bankName))
         && (!('customBankName' in data) || (data.customBankName is string && data.customBankName.size() <= 60))
@@ -166,7 +170,7 @@ service cloud.firestore {
 
     function isValidTransaction(data, userId) {
       return data.keys().hasAll(['uid', 'type', 'amount', 'categoryId', 'accountId', 'toAccountId', 'date', 'merchant', 'notes', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'type', 'amount', 'currency', 'categoryId', 'accountId', 'toAccountId', 'recurringId', 'loanId', 'date', 'merchant', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'type', 'amount', 'currency', 'categoryId', 'accountId', 'toAccountId', 'recurringId', 'loanId', 'goalId', 'businessEntryId', 'date', 'merchant', 'notes', 'createdAt', 'updatedAt'])
         && data.uid is string
         && data.uid == userId
         && data.uid == request.auth.uid
@@ -182,6 +186,8 @@ service cloud.firestore {
         && data.toAccountId.size() <= 128
         && (!('recurringId' in data) || (data.recurringId is string && data.recurringId.size() <= 128 && (data.recurringId == '' || isValidId(data.recurringId))))
         && (!('loanId' in data) || (data.loanId is string && data.loanId.size() <= 128 && (data.loanId == '' || isValidId(data.loanId))))
+        && (!('goalId' in data) || (data.goalId is string && data.goalId.size() <= 128 && (data.goalId == '' || isValidId(data.goalId))))
+        && (!('businessEntryId' in data) || (data.businessEntryId is string && data.businessEntryId.size() <= 128 && (data.businessEntryId == '' || isValidId(data.businessEntryId))))
         && (
           (
             data.type == 'transfer'
@@ -220,13 +226,14 @@ service cloud.firestore {
 
     function isValidSubscription(data, userId) {
       return data.keys().hasAll(['uid', 'name', 'amount', 'billingDay', 'remindDaysBefore', 'categoryId', 'accountId', 'active', 'notes', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'name', 'group', 'frequency', 'subtype', 'amount', 'currency', 'billingDay', 'billingDayOfWeek', 'remindDaysBefore', 'categoryId', 'accountId', 'active', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'kind', 'group', 'frequency', 'subtype', 'amount', 'currency', 'billingDay', 'billingDayOfWeek', 'remindDaysBefore', 'totalMonths', 'autoPay', 'categoryId', 'accountId', 'active', 'notes', 'createdAt', 'updatedAt'])
         && data.uid is string
         && data.uid == userId
         && data.uid == request.auth.uid
         && data.name is string
         && data.name.size() >= 1
         && data.name.size() <= 80
+        && (!('kind' in data) || isValidRecurringKind(data.kind))
         && (!('group' in data) || isValidRecurringGroup(data.group))
         && (!('frequency' in data) || isValidRecurringFrequency(data.frequency))
         && (!('subtype' in data) || isValidRecurringSubtype(data.subtype))
@@ -241,6 +248,8 @@ service cloud.firestore {
         && data.remindDaysBefore is int
         && data.remindDaysBefore >= 0
         && data.remindDaysBefore <= 14
+        && (!('totalMonths' in data) || (data.totalMonths is int && data.totalMonths >= 0 && data.totalMonths <= 120 && (!('frequency' in data) || data.frequency == 'monthly' || data.totalMonths == 0)))
+        && (!('autoPay' in data) || data.autoPay is bool)
         && data.categoryId is string
         && data.categoryId.size() <= 128
         && (data.categoryId == '' || isValidId(data.categoryId))
@@ -256,7 +265,7 @@ service cloud.firestore {
 
     function isValidGoal(data, userId) {
       return data.keys().hasAll(['uid', 'name', 'category', 'targetAmount', 'currentAmount', 'currency', 'targetDate', 'linkedAccountId', 'notes', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'name', 'category', 'targetAmount', 'currentAmount', 'currency', 'targetDate', 'linkedAccountId', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'category', 'targetAmount', 'currentAmount', 'currency', 'targetDate', 'linkedAccountId', 'syncWithAccount', 'notes', 'createdAt', 'updatedAt'])
         && data.uid is string
         && data.uid == userId
         && data.uid == request.auth.uid
@@ -277,6 +286,7 @@ service cloud.firestore {
         && data.linkedAccountId is string
         && data.linkedAccountId.size() <= 128
         && (data.linkedAccountId == '' || isValidId(data.linkedAccountId))
+        && (!('syncWithAccount' in data) || data.syncWithAccount is bool)
         && data.notes is string
         && data.notes.size() <= 300
         && data.createdAt is timestamp
@@ -285,7 +295,7 @@ service cloud.firestore {
 
     function isValidLoan(data, userId) {
       return data.keys().hasAll(['uid', 'name', 'loanType', 'principalAmount', 'remainingBalance', 'interestRate', 'monthlyPayment', 'dueDay', 'currency', 'linkedAccountId', 'notes', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'name', 'loanType', 'principalAmount', 'remainingBalance', 'interestRate', 'monthlyPayment', 'dueDay', 'currency', 'linkedAccountId', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'loanType', 'principalAmount', 'remainingBalance', 'interestRate', 'monthlyPayment', 'dueDay', 'currency', 'linkedAccountId', 'autoPay', 'notes', 'createdAt', 'updatedAt'])
         && data.uid is string
         && data.uid == userId
         && data.uid == request.auth.uid
@@ -312,6 +322,7 @@ service cloud.firestore {
         && data.linkedAccountId is string
         && data.linkedAccountId.size() <= 128
         && (data.linkedAccountId == '' || isValidId(data.linkedAccountId))
+        && (!('autoPay' in data) || data.autoPay is bool)
         && data.notes is string
         && data.notes.size() <= 300
         && data.createdAt is timestamp
@@ -369,7 +380,7 @@ service cloud.firestore {
 
     function isValidBusinessExpense(data, userId) {
       return data.keys().hasAll(['uid', 'ventureId', 'name', 'amount', 'currency', 'category', 'date', 'taxDeductible', 'notes', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'ventureId', 'type', 'accountId', 'name', 'amount', 'currency', 'category', 'date', 'taxDeductible', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'ventureId', 'type', 'accountId', 'name', 'amount', 'currency', 'category', 'date', 'taxDeductible', 'mirrorToLedger', 'notes', 'createdAt', 'updatedAt'])
         && data.uid is string
         && data.uid == userId
         && data.uid == request.auth.uid
@@ -390,6 +401,7 @@ service cloud.firestore {
         && data.date.size() == 10
         && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
         && data.taxDeductible is bool
+        && (!('mirrorToLedger' in data) || data.mirrorToLedger is bool)
         && data.notes is string
         && data.notes.size() <= 300
         && data.createdAt is timestamp
@@ -514,7 +526,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            incoming().diff(existing()).affectedKeys().hasOnly(['type', 'amount', 'currency', 'categoryId', 'accountId', 'toAccountId', 'recurringId', 'loanId', 'date', 'merchant', 'notes', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['type', 'amount', 'currency', 'categoryId', 'accountId', 'toAccountId', 'recurringId', 'loanId', 'goalId', 'businessEntryId', 'date', 'merchant', 'notes', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['type', 'amount', 'categoryId', 'accountId', 'toAccountId', 'recurringId', 'date', 'merchant', 'notes', 'updatedAt'])
           )
           && existsAfter(/databases/$(database)/documents/users/$(userId)/accounts/$(incoming().accountId))
@@ -596,8 +608,8 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'group', 'frequency', 'subtype', 'amount', 'currency', 'billingDay', 'billingDayOfWeek', 'remindDaysBefore', 'categoryId', 'accountId', 'active', 'notes', 'updatedAt'])
-            || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'group', 'frequency', 'subtype', 'amount', 'billingDay', 'billingDayOfWeek', 'remindDaysBefore', 'categoryId', 'accountId', 'active', 'notes', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'kind', 'group', 'frequency', 'subtype', 'amount', 'currency', 'billingDay', 'billingDayOfWeek', 'remindDaysBefore', 'totalMonths', 'autoPay', 'categoryId', 'accountId', 'active', 'notes', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'group', 'frequency', 'subtype', 'amount', 'currency', 'billingDay', 'billingDayOfWeek', 'remindDaysBefore', 'totalMonths', 'autoPay', 'categoryId', 'accountId', 'active', 'notes', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'amount', 'billingDay', 'remindDaysBefore', 'categoryId', 'accountId', 'active', 'notes', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt'])
           )
@@ -625,7 +637,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'targetAmount', 'currentAmount', 'currency', 'targetDate', 'linkedAccountId', 'notes', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'targetAmount', 'currentAmount', 'currency', 'targetDate', 'linkedAccountId', 'syncWithAccount', 'notes', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['currentAmount', 'updatedAt'])
           )
           && (incoming().linkedAccountId == '' || existsAfter(/databases/$(database)/documents/users/$(userId)/accounts/$(incoming().linkedAccountId)));
@@ -651,7 +663,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'loanType', 'principalAmount', 'remainingBalance', 'interestRate', 'monthlyPayment', 'dueDay', 'currency', 'linkedAccountId', 'notes', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'loanType', 'principalAmount', 'remainingBalance', 'interestRate', 'monthlyPayment', 'dueDay', 'currency', 'linkedAccountId', 'autoPay', 'notes', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['remainingBalance', 'updatedAt'])
           )
           && (incoming().linkedAccountId == '' || existsAfter(/databases/$(database)/documents/users/$(userId)/accounts/$(incoming().linkedAccountId)));
@@ -720,10 +732,9 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && (
-            incoming().diff(existing()).affectedKeys().hasOnly(['ventureId', 'type', 'accountId', 'name', 'amount', 'currency', 'category', 'date', 'taxDeductible', 'notes', 'updatedAt'])
-            || incoming().diff(existing()).affectedKeys().hasOnly(['ventureId', 'type', 'name', 'amount', 'currency', 'category', 'date', 'taxDeductible', 'notes', 'updatedAt'])
-            || incoming().diff(existing()).affectedKeys().hasOnly(['ventureId', 'accountId', 'name', 'amount', 'currency', 'category', 'date', 'taxDeductible', 'notes', 'updatedAt'])
-            || incoming().diff(existing()).affectedKeys().hasOnly(['ventureId', 'name', 'amount', 'currency', 'category', 'date', 'taxDeductible', 'notes', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['ventureId', 'type', 'accountId', 'name', 'amount', 'currency', 'category', 'date', 'taxDeductible', 'mirrorToLedger', 'notes', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['mirrorToLedger', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['type', 'accountId', 'name', 'amount', 'currency', 'date', 'notes', 'updatedAt'])
           )
           && (incoming().ventureId == '' || existsAfter(/databases/$(database)/documents/users/$(userId)/ventures/$(incoming().ventureId)))
           && (!('accountId' in incoming()) || incoming().accountId == '' || existsAfter(/databases/$(database)/documents/users/$(userId)/accounts/$(incoming().accountId)));

@@ -18,7 +18,9 @@ import {
   CurrencyCode,
   ExchangeRatesMap,
   LanguageCode,
+  Loan,
   PeriodMode,
+  Subscription,
   Transaction,
   TransactionFilters,
   TransactionInput,
@@ -27,12 +29,15 @@ import {
 import {
   CsvColumnMapping,
   ParsedCsvImportRow,
+  ParsedCsvTable,
   buildImportPreviewRows,
   detectColumnMapping,
   parseCSVText,
+  parseSpreadsheetBufferToTable,
   previewRowsToTransactionInputs,
 } from '../utils/csvImport';
 import { transactionsToCSV } from '../utils/export';
+import { DatePicker } from './DatePicker';
 import {
   buildAccountCurrencyMap,
   computePeriodDaysInfo,
@@ -41,12 +46,14 @@ import {
   formatCurrency,
   formatDisplayDate,
   formatMonthLabel,
+  formatNumberInput,
   formatWeekRangeLabel,
   getPeriodDateRange,
   getTodayISO,
   getTransactionCurrency,
   isCountedExpenseTransaction,
   normalizeISODateToMonthDays,
+  parseFormattedNumber,
   shiftMonthKey,
   shiftWeekStartISO,
 } from '../utils/finance';
@@ -60,6 +67,8 @@ interface TransactionsViewProps {
   accounts: Account[];
   categories: Category[];
   transactions: Transaction[];
+  subscriptions?: Subscription[];
+  loans?: Loan[];
   currency: CurrencyCode;
   exchangeRates: ExchangeRatesMap;
   paydayDay: number;
@@ -95,13 +104,16 @@ const INITIAL_FILTERS: TransactionFilters = {
 interface CsvRowOverride {
   include?: boolean;
   categoryId?: string;
-  type?: 'income' | 'expense';
+  type?: TransactionType;
+  toAccountId?: string;
 }
 
 export function TransactionsView({
   accounts,
   categories,
   transactions,
+  subscriptions = [],
+  loans = [],
   currency,
   exchangeRates,
   paydayDay,
@@ -123,6 +135,9 @@ export function TransactionsView({
   const [periodScope, setPeriodScope] = useState<'all' | PeriodMode>('all');
   const [csvModalOpen, setCsvModalOpen] = useState(false);
   const [csvRawText, setCsvRawText] = useState('');
+  const [uploadedTable, setUploadedTable] = useState<ParsedCsvTable | null>(null);
+  const [uploadedFileName, setUploadedFileName] = useState('');
+  const [csvEndingBalanceRaw, setCsvEndingBalanceRaw] = useState('');
   const [csvMapping, setCsvMapping] = useState<CsvColumnMapping>({
     dateCol: 0,
     merchantCol: 1,
@@ -236,10 +251,15 @@ export function TransactionsView({
     onNotify?.('success', tAll.toasts.csvExported, tAll.toasts.csvExportedDesc(filtered.length));
   };
 
-  // CSV Import parsing & preview
-  const parsedCsv = useMemo(() => parseCSVText(csvRawText), [csvRawText]);
+  // CSV & Excel Import parsing & preview
+  const parsedCsv = useMemo(
+    () => uploadedTable ?? parseCSVText(csvRawText),
+    [uploadedTable, csvRawText]
+  );
 
   const handleLoadCsvText = (raw: string) => {
+    setUploadedTable(null);
+    setUploadedFileName('');
     setCsvRawText(raw);
     const table = parseCSVText(raw);
     if (table.headers.length > 0) {
@@ -252,8 +272,22 @@ export function TransactionsView({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const content = await file.text();
-      handleLoadCsvText(content);
+      const lowerName = file.name.toLowerCase();
+      if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls')) {
+        const buffer = await file.arrayBuffer();
+        const table = parseSpreadsheetBufferToTable(buffer);
+        setUploadedTable(table);
+        setUploadedFileName(file.name);
+        setCsvRawText('');
+        if (table.headers.length > 0) {
+          setCsvMapping(detectColumnMapping(table.headers));
+        }
+        setCsvRowOverrides({});
+      } else {
+        const content = await file.text();
+        handleLoadCsvText(content);
+        setUploadedFileName(file.name);
+      }
     } catch {
       onNotify?.('error', tAll.toasts.genericError);
     } finally {
@@ -276,33 +310,59 @@ export function TransactionsView({
       accountCurrency: resolvedCsvCurrency,
       categories,
       existingTransactions: transactions,
+      subscriptions,
+      loans,
+      accounts,
     });
-  }, [parsedCsv.rows, csvMapping, resolvedCsvAccountId, resolvedCsvCurrency, categories, transactions]);
+  }, [
+    parsedCsv.rows,
+    csvMapping,
+    resolvedCsvAccountId,
+    resolvedCsvCurrency,
+    categories,
+    transactions,
+    subscriptions,
+    loans,
+    accounts,
+  ]);
 
   const previewRows = useMemo(() => {
+    const defaultOtherAccId =
+      activeAccounts.find((a) => a.id !== resolvedCsvAccountId)?.id ?? '';
     return basePreviewRows.map((row) => {
       const override = csvRowOverrides[row.rowIndex];
-      const nextType = override?.type ?? row.type;
-      const typeCats = categories.filter((c) => c.type === nextType);
+      const nextType: TransactionType = override?.type ?? row.type;
+      const nextToAccountId =
+        nextType === 'transfer'
+          ? override?.toAccountId !== undefined
+            ? override.toAccountId
+            : row.toAccountId ?? defaultOtherAccId
+          : '';
+      const catPoolType = nextType === 'income' ? 'income' : 'expense';
+      const typeCats = categories.filter((c) => c.type === catPoolType);
       const overrideCatValid =
         override?.categoryId && typeCats.some((c) => c.id === override.categoryId);
       const baseCatValid = typeCats.some((c) => c.id === row.categoryId);
-      const nextCategoryId = overrideCatValid
-        ? (override!.categoryId as string)
-        : baseCatValid
-          ? row.categoryId
-          : typeCats[0]?.id ?? row.categoryId;
+      const nextCategoryId =
+        nextType === 'transfer' && nextToAccountId
+          ? 'transfer'
+          : overrideCatValid
+            ? (override!.categoryId as string)
+            : baseCatValid
+              ? row.categoryId
+              : typeCats[0]?.id ?? 'cat_food';
 
       const merged: ParsedCsvImportRow = {
         ...row,
         type: nextType,
+        toAccountId: nextToAccountId || undefined,
         categoryId: nextCategoryId,
       };
       const defaultInclude = merged.valid && (!csvSkipDuplicates || !merged.isDuplicate);
       const included = override?.include !== undefined ? override.include && merged.valid : defaultInclude;
       return { row: merged, included };
     });
-  }, [basePreviewRows, csvRowOverrides, categories, csvSkipDuplicates]);
+  }, [basePreviewRows, csvRowOverrides, categories, csvSkipDuplicates, activeAccounts, resolvedCsvAccountId]);
 
   const readyRows = useMemo(
     () => previewRows.filter((item) => item.included).map((item) => item.row),
@@ -325,11 +385,50 @@ export function TransactionsView({
       resolvedCsvCurrency
     );
     if (inputs.length === 0) return;
+
+    if (csvEndingBalanceRaw.trim()) {
+      const parsedEnding = parseFormattedNumber(csvEndingBalanceRaw);
+      const targetAcc = accounts.find((a) => a.id === resolvedCsvAccountId);
+      if (targetAcc && Number.isFinite(parsedEnding)) {
+        const netBatchDelta = inputs.reduce(
+          (sum, tx) => sum + (tx.type === 'income' ? tx.amount : -tx.amount),
+          0
+        );
+        const projectedBalance = targetAcc.balance + netBatchDelta;
+        const diff = Math.round((parsedEnding - projectedBalance) * 100) / 100;
+        if (Math.abs(diff) >= 0.01) {
+          const isAdjIncome = diff > 0;
+          const adjCatId =
+            categories.find((c) => c.type === (isAdjIncome ? 'income' : 'expense'))?.id ??
+            (isAdjIncome ? 'cat_salary' : 'cat_food');
+          const latestDate =
+            readyRows.reduce(
+              (maxD, r) => (r.date && r.date > maxD ? r.date : maxD),
+              ''
+            ) || getTodayISO();
+          inputs.push({
+            type: isAdjIncome ? 'income' : 'expense',
+            amount: Math.abs(diff),
+            currency: resolvedCsvCurrency,
+            categoryId: adjCatId,
+            accountId: resolvedCsvAccountId,
+            toAccountId: '',
+            date: latestDate,
+            merchant: t.syncEndingAdjustmentNote,
+            notes: tAll.toasts.balanceReconciledNote,
+          });
+        }
+      }
+    }
+
     setImportingCsv(true);
     try {
       await onImportTransactionsBatch(inputs);
       setCsvModalOpen(false);
       setCsvRawText('');
+      setUploadedTable(null);
+      setUploadedFileName('');
+      setCsvEndingBalanceRaw('');
       setCsvRowOverrides({});
     } finally {
       setImportingCsv(false);
@@ -596,17 +695,19 @@ export function TransactionsView({
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <input
+              <DatePicker
                 id="filter-start-date"
-                type="date"
                 value={filters.startDate}
-                onChange={(e) =>
+                onChange={(nextIso) =>
                   setFilters((f) => ({
                     ...f,
-                    startDate: e.target.value ? normalizeISODateToMonthDays(e.target.value) : '',
+                    startDate: nextIso ? normalizeISODateToMonthDays(nextIso) : '',
                   }))
                 }
-                className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-xs text-[var(--ger-ink)] font-num tabular-nums focus:border-[var(--ger-accent)] focus:outline-none"
+                language={language}
+                size="sm"
+                clearable
+                className="flex-1 min-w-0"
               />
               {hasActiveFilters ? (
                 <button
@@ -938,18 +1039,25 @@ export function TransactionsView({
                     <input
                       ref={csvFileInputRef}
                       type="file"
-                      accept=".csv,.tsv,.txt"
+                      accept=".csv,.tsv,.txt,.xlsx,.xls"
                       onChange={handleCsvFileChange}
                       className="hidden"
                     />
-                    <button
-                      type="button"
-                      onClick={() => csvFileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-1.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors cursor-pointer"
-                    >
-                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{t.csvUploadFileBtn}</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {uploadedFileName ? (
+                        <span className="truncate max-w-[160px] text-[11px] font-medium text-[var(--ger-accent)]">
+                          {uploadedFileName}
+                        </span>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => csvFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-1.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors cursor-pointer"
+                      >
+                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{t.csvUploadFileBtn}</span>
+                      </button>
+                    </div>
                   </div>
                   <textarea
                     id="csv-paste-input"
@@ -981,6 +1089,28 @@ export function TransactionsView({
                         </option>
                       ))}
                     </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="csv-ending-balance"
+                      className="block text-xs font-medium text-[var(--ger-ink-secondary)] mb-1"
+                    >
+                      {t.syncEndingBalanceLabel} ({resolvedCsvCurrency})
+                    </label>
+                    <input
+                      id="csv-ending-balance"
+                      type="text"
+                      inputMode="decimal"
+                      value={csvEndingBalanceRaw}
+                      onChange={(e) =>
+                        setCsvEndingBalanceRaw(
+                          formatNumberInput(e.target.value, { allowNegative: true })
+                        )
+                      }
+                      placeholder={t.endingBalancePlaceholder}
+                      className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-xs text-[var(--ger-ink)] font-num tabular-nums placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
+                    />
                   </div>
 
                   <label className="flex items-center gap-2 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-xs text-[var(--ger-ink-secondary)] cursor-pointer">
@@ -1058,7 +1188,12 @@ export function TransactionsView({
                       </thead>
                       <tbody className="divide-y divide-[var(--ger-border)]">
                         {previewRows.map(({ row, included }) => {
-                          const catsForType = categories.filter((c) => c.type === row.type);
+                          const catsForType = categories.filter(
+                            (c) => c.type === (row.type === 'income' ? 'income' : 'expense')
+                          );
+                          const destOptions = activeAccounts.filter(
+                            (a) => a.id !== resolvedCsvAccountId
+                          );
                           return (
                             <tr
                               key={row.rowIndex}
@@ -1085,29 +1220,34 @@ export function TransactionsView({
                                 {row.date || row.rawDate || '—'}
                               </td>
                               <td className="py-2 px-2 whitespace-nowrap">
-                                <button
-                                  type="button"
+                                <select
                                   disabled={!row.valid}
-                                  onClick={() =>
+                                  value={row.type}
+                                  aria-label={tAll.txModal.typeLabel}
+                                  onChange={(e) =>
                                     setCsvRowOverrides((prev) => ({
                                       ...prev,
                                       [row.rowIndex]: {
                                         ...prev[row.rowIndex],
-                                        type: row.type === 'expense' ? 'income' : 'expense',
+                                        type: e.target.value as TransactionType,
                                       },
                                     }))
                                   }
-                                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium cursor-pointer ${
+                                  className={`rounded px-1.5 py-1 text-[10px] font-medium border border-[var(--ger-border)] bg-[var(--ger-recessed)] focus:border-[var(--ger-accent)] focus:outline-none ${
                                     row.type === 'income'
-                                      ? 'bg-emerald-500/15 text-[var(--ger-positive)]'
-                                      : 'bg-rose-500/15 text-[var(--ger-negative)]'
+                                      ? 'text-[var(--ger-positive)]'
+                                      : row.type === 'transfer'
+                                        ? 'text-[var(--ger-accent)]'
+                                        : 'text-[var(--ger-negative)]'
                                   }`}
                                 >
-                                  {row.type === 'income' ? t.income : t.expense}
-                                </button>
+                                  <option value="expense">{t.expense}</option>
+                                  <option value="income">{t.income}</option>
+                                  <option value="transfer">{t.typeTransferOption}</option>
+                                </select>
                               </td>
-                              <td className="py-2 px-2 max-w-[200px]">
-                                <div className="flex items-center gap-1.5">
+                              <td className="py-2 px-2 max-w-[220px]">
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="truncate font-medium text-[var(--ger-ink)]">
                                     {row.merchant}
                                   </span>
@@ -1120,6 +1260,19 @@ export function TransactionsView({
                                       {t.csvDuplicateBadge}
                                     </span>
                                   ) : null}
+                                  {row.valid && row.matchReason === 'recurring' ? (
+                                    <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-accent)]">
+                                      {t.matchRecurringBadge}
+                                    </span>
+                                  ) : row.valid && row.matchReason === 'loan' ? (
+                                    <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-accent)]">
+                                      {t.matchLoanBadge}
+                                    </span>
+                                  ) : row.valid && row.type === 'transfer' && row.matchReason === 'transfer' ? (
+                                    <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-positive)]">
+                                      {t.matchTransferBadge}
+                                    </span>
+                                  ) : null}
                                 </div>
                                 {row.notes ? (
                                   <p className="truncate text-[10px] text-[var(--ger-muted)]">
@@ -1128,37 +1281,68 @@ export function TransactionsView({
                                 ) : null}
                               </td>
                               <td className="py-2 px-2">
-                                <select
-                                  disabled={!row.valid}
-                                  value={row.categoryId}
-                                  onChange={(e) =>
-                                    setCsvRowOverrides((prev) => ({
-                                      ...prev,
-                                      [row.rowIndex]: {
-                                        ...prev[row.rowIndex],
-                                        categoryId: e.target.value,
-                                      },
-                                    }))
-                                  }
-                                  className="max-w-[140px] rounded border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-1.5 py-1 text-[11px] text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
-                                >
-                                  {catsForType.map((cat) => (
-                                    <option key={cat.id} value={cat.id}>
-                                      {localizeCategoryName(cat, language)}
-                                    </option>
-                                  ))}
-                                </select>
+                                {row.type === 'transfer' ? (
+                                  <select
+                                    disabled={!row.valid}
+                                    value={row.toAccountId ?? ''}
+                                    aria-label={tAll.txModal.toAccount}
+                                    onChange={(e) =>
+                                      setCsvRowOverrides((prev) => ({
+                                        ...prev,
+                                        [row.rowIndex]: {
+                                          ...prev[row.rowIndex],
+                                          toAccountId: e.target.value,
+                                        },
+                                      }))
+                                    }
+                                    className="max-w-[150px] rounded border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-1.5 py-1 text-[11px] text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+                                  >
+                                    {destOptions.map((acc) => (
+                                      <option key={acc.id} value={acc.id}>
+                                        {acc.name}
+                                      </option>
+                                    ))}
+                                    <option value="">{t.externalRecipient}</option>
+                                  </select>
+                                ) : (
+                                  <select
+                                    disabled={!row.valid}
+                                    value={row.categoryId}
+                                    onChange={(e) =>
+                                      setCsvRowOverrides((prev) => ({
+                                        ...prev,
+                                        [row.rowIndex]: {
+                                          ...prev[row.rowIndex],
+                                          categoryId: e.target.value,
+                                        },
+                                      }))
+                                    }
+                                    className="max-w-[140px] rounded border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-1.5 py-1 text-[11px] text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+                                  >
+                                    {catsForType.map((cat) => (
+                                      <option key={cat.id} value={cat.id}>
+                                        {localizeCategoryName(cat, language)}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
                               </td>
                               <td
                                 className={`py-2 pr-3 pl-2 text-right font-semibold font-num tabular-nums whitespace-nowrap ${
                                   row.type === 'income'
                                     ? 'text-[var(--ger-positive)]'
-                                    : 'text-[var(--ger-negative)]'
+                                    : row.type === 'transfer'
+                                      ? 'text-[var(--ger-ink-secondary)]'
+                                      : 'text-[var(--ger-negative)]'
                                 }`}
                               >
                                 {row.valid
                                   ? formatCurrency(
-                                      row.type === 'income' ? row.amount : -row.amount,
+                                      row.type === 'income'
+                                        ? row.amount
+                                        : row.type === 'transfer' && row.toAccountId
+                                          ? row.amount
+                                          : -row.amount,
                                       resolvedCsvCurrency,
                                       { showSign: row.type === 'income' }
                                     )

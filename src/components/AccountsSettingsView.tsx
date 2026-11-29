@@ -41,6 +41,7 @@ import {
   Transaction,
 } from '../types/finance';
 import {
+  computeAccountRecurringCommitments,
   formatCurrency,
   formatNumberInput,
   getCurrencyMeta,
@@ -107,6 +108,7 @@ interface AccountsSettingsViewProps {
     existing?: Account | null
   ) => Promise<void>;
   onToggleArchiveAccount: (account: Account) => Promise<void>;
+  onQuickTopUpAccount?: (account: Account, suggestedAmount: number) => void;
   onCreateCategory: (data: {
     name: string;
     type: CategoryType;
@@ -132,7 +134,14 @@ const COLOR_PRESETS = [
   '#94A3B8',
 ];
 
-const ACCOUNT_TYPES: AccountType[] = ['checking', 'savings', 'credit', 'cash', 'investment'];
+const ACCOUNT_TYPES: AccountType[] = [
+  'checking',
+  'savings',
+  'virtual_card',
+  'credit',
+  'cash',
+  'investment',
+];
 
 function downloadBlob(filename: string, content: string, mimeType: string) {
   const blob = new Blob([content], { type: mimeType });
@@ -173,6 +182,7 @@ export function AccountsSettingsView({
   onToggleFxAutoSync,
   onSaveAccount,
   onToggleArchiveAccount,
+  onQuickTopUpAccount,
   onCreateCategory,
   onUpdateCategory,
   onDeleteCategory,
@@ -232,6 +242,13 @@ export function AccountsSettingsView({
   const activeAccounts = accounts.filter((a) => !a.archived);
   const archivedAccounts = accounts.filter((a) => a.archived);
   const accCurrencyMeta = getCurrencyMeta(accCurrency);
+  const recurringCommitments = computeAccountRecurringCommitments(
+    accounts,
+    subscriptions,
+    transactions,
+    currency,
+    exchangeRates
+  );
 
   const toggleRevealAccount = (accId: string) => {
     setRevealedAccIds((prev) => {
@@ -588,7 +605,7 @@ export function AccountsSettingsView({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-2.5 max-h-64 overflow-y-auto pr-1">
+          <div className="grid grid-cols-1 gap-2.5 max-h-80 overflow-y-auto pr-1">
             {activeAccounts.map((acc) => {
               const bankCode: BankCode = acc.bankName ?? 'none';
               const bankColor = BANK_COLORS[bankCode] ?? BANK_COLORS.none;
@@ -596,83 +613,124 @@ export function AccountsSettingsView({
               const hasNumber = Boolean(acc.accountNumber && acc.accountNumber.trim());
               const isCopied = copiedAccId === acc.id;
               const accCur = acc.currency ?? currency;
+              const comm = recurringCommitments[acc.id];
 
               return (
                 <div
                   key={`bank-dir-${acc.id}`}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3.5 py-2.5 text-xs"
+                  className="flex flex-col gap-2 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3.5 py-2.5 text-xs"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className="h-2.5 w-2.5 rounded-xs shrink-0"
-                      style={{ backgroundColor: bankColor }}
-                      aria-hidden="true"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate font-semibold text-[var(--ger-ink)]">
-                          {acc.name}
-                        </span>
-                        <span className="rounded border border-[var(--ger-border)] bg-[var(--ger-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-muted)] shrink-0">
-                          {accCur}
-                        </span>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="h-2.5 w-2.5 rounded-xs shrink-0"
+                        style={{ backgroundColor: bankColor }}
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-semibold text-[var(--ger-ink)]">
+                            {acc.name}
+                          </span>
+                          <span className="rounded border border-[var(--ger-border)] bg-[var(--ger-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-muted)] shrink-0">
+                            {accCur}
+                          </span>
+                          {acc.type === 'virtual_card' ? (
+                            <span className="rounded border border-[var(--ger-accent)]/35 bg-[var(--ger-accent)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-accent)] shrink-0">
+                              {localizeAccountType(acc.type, language)}
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="mt-0.5 truncate text-[11px] text-[var(--ger-muted)] font-num tabular-nums">
+                          {bankLabel || t.noBankOption} · {formatCurrency(acc.balance, accCur)}
+                        </p>
                       </div>
-                      <p className="mt-0.5 truncate text-[11px] text-[var(--ger-muted)] font-num tabular-nums">
-                        {bankLabel || t.noBankOption} · {formatCurrency(acc.balance, accCur)}
-                      </p>
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {hasNumber ? (
-                      <>
-                        <span className="rounded border border-[var(--ger-border)] bg-[var(--ger-surface)] px-2 py-1 font-num tabular-nums font-medium text-[var(--ger-ink)]">
-                          {acc.accountNumber}
-                        </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {hasNumber ? (
+                        <>
+                          <span className="rounded border border-[var(--ger-border)] bg-[var(--ger-surface)] px-2 py-1 font-num tabular-nums font-medium text-[var(--ger-ink)]">
+                            {acc.accountNumber}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyAccountNumber(acc)}
+                            aria-label={t.copyAccountNumber}
+                            title={t.copyAccountNumber}
+                            className="rounded-md p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
+                          >
+                            {isCopied ? (
+                              <Check className="h-3.5 w-3.5 text-[var(--ger-positive)]" aria-hidden="true" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                          </button>
+                        </>
+                      ) : (
                         <button
                           type="button"
-                          onClick={() => void handleCopyAccountNumber(acc)}
-                          aria-label={t.copyAccountNumber}
-                          title={t.copyAccountNumber}
-                          className="rounded-md p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
+                          onClick={() => openEditAccount(acc)}
+                          className="rounded-md border border-dashed border-[var(--ger-border)] bg-[var(--ger-surface)] px-2 py-1 text-[11px] font-medium text-[var(--ger-muted)] hover:border-[var(--ger-accent)] hover:text-[var(--ger-ink)] transition-colors"
                         >
-                          {isCopied ? (
-                            <Check className="h-3.5 w-3.5 text-[var(--ger-positive)]" aria-hidden="true" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
+                          {t.setBankAndNumberBtn}
                         </button>
-                      </>
-                    ) : (
+                      )}
                       <button
                         type="button"
                         onClick={() => openEditAccount(acc)}
-                        className="rounded-md border border-dashed border-[var(--ger-border)] bg-[var(--ger-surface)] px-2 py-1 text-[11px] font-medium text-[var(--ger-muted)] hover:border-[var(--ger-accent)] hover:text-[var(--ger-ink)] transition-colors"
+                        aria-label={`${tAll.transactions.editBtn} ${acc.name}`}
+                        title={tAll.transactions.editBtn}
+                        className="rounded-md p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
                       >
-                        {t.setBankAndNumberBtn}
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => openEditAccount(acc)}
-                      aria-label={`${tAll.transactions.editBtn} ${acc.name}`}
-                      title={tAll.transactions.editBtn}
-                      className="rounded-md p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
-                    >
-                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                    {activeAccounts.length > 1 ? (
-                      <button
-                        type="button"
-                        onClick={() => onToggleArchiveAccount(acc)}
-                        aria-label={`Archive ${acc.name}`}
-                        title={`Archive ${acc.name}`}
-                        className="rounded-md p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-warning)] transition-colors"
-                      >
-                        <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    ) : null}
+                      {activeAccounts.length > 1 ? (
+                        <button
+                          type="button"
+                          onClick={() => onToggleArchiveAccount(acc)}
+                          aria-label={`Archive ${acc.name}`}
+                          title={`Archive ${acc.name}`}
+                          className="rounded-md p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-warning)] transition-colors"
+                        >
+                          <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
+
+                  {comm && comm.recurringCount > 0 ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ger-border)]/60 pt-2 pl-5 text-[11px] font-num tabular-nums">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[var(--ger-muted)]">
+                        <span>
+                          {t.recurringCommitmentsLabel(
+                            comm.recurringCount,
+                            formatCurrency(comm.monthlyTotal, accCur)
+                          )}
+                        </span>
+                        {comm.remainingDueInMonth > 0 ? (
+                          <span className="text-[var(--ger-ink-secondary)]">
+                            · {t.dueThisMonthLabel(formatCurrency(comm.remainingDueInMonth, accCur))}
+                          </span>
+                        ) : null}
+                        {comm.shortfall > 0 ? (
+                          <span className="font-medium text-[var(--ger-warning)]">
+                            · {t.shortfallWarning(formatCurrency(comm.shortfall, accCur))}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {comm.shortfall > 0 && onQuickTopUpAccount && activeAccounts.length > 1 ? (
+                        <button
+                          type="button"
+                          onClick={() => onQuickTopUpAccount(acc, comm.shortfall)}
+                          className="rounded-md border border-[var(--ger-warning)]/40 bg-[var(--ger-warning)]/12 px-2.5 py-1 text-[11px] font-semibold text-[var(--ger-warning)] hover:bg-[var(--ger-warning)]/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          {t.topUpBtn}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               );
             })}
@@ -1251,6 +1309,12 @@ export function AccountsSettingsView({
                   </select>
                 </div>
               </div>
+
+              {accType === 'virtual_card' ? (
+                <p className="text-[11px] leading-relaxed text-[var(--ger-accent)]">
+                  {t.virtualCardHint}
+                </p>
+              ) : null}
 
               <div>
                 <label

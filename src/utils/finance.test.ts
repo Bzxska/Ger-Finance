@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as XLSX from 'xlsx';
 import {
   buildAccountCurrencyMap,
   clampDayToMonth,
+  computeAccountRecurringCommitments,
   computeBudgetStatus,
   computeCategoryBreakdown,
   computeDashboardMetrics,
@@ -18,14 +20,24 @@ import {
   formatCurrency,
   formatMonthLabel,
   getCycleMonthKey,
+  getEffectiveGoalCurrentAmount,
+  getNormalizedRecurringKind,
+  getNormalizedTotalMonths,
   getOccurrenceDatesInPeriod,
   getPeriodDateRange,
+  getSubscriptionChargedCount,
   getUpcomingRenewalAlerts,
   getWeekStartISO,
   isCountedExpenseTransaction,
+  isLoanAutoPayEnabled,
   isRecurringPaidInPeriod,
+  isSubscriptionAutoPayEnabled,
+  isSubscriptionCompleted,
   maskAccountNumber,
   shiftWeekStartISO,
+  shouldAutoChargeRecurringToday,
+  shouldAutoPayLoanToday,
+  syncLinkedGoalsList,
 } from './finance';
 import {
   validateAccountInput,
@@ -43,6 +55,7 @@ import {
   normalizeCsvDate,
   parseCSVText,
   parseCsvAmount,
+  parseSpreadsheetBufferToTable,
   previewRowsToTransactionInputs,
   suggestCategoryId,
 } from './csvImport';
@@ -1282,4 +1295,955 @@ test('businessEntriesToCSV exports business ledger entries with formula sanitiza
   assert.ok(csv.includes("2026-11-10,expense,'=SUM(A1:A2),Cafe Cloud,supplies,Main Checking,'-250.00,USD,Coffee beans"));
   assert.ok(csv.includes('2026-11-12,income,Client Retainer,General Business,services,Main Checking,1500.00,USD,'));
 });
+
+test('validateSubscriptionInput validates optional totalMonthsRaw (0 ongoing or 1..120 months)', () => {
+  const base = {
+    name: 'Internet Fiber',
+    amountRaw: '45',
+    billingDayRaw: '18',
+    remindDaysRaw: '3',
+    notes: 'Home plan',
+    frequency: 'monthly' as const,
+  };
+
+  const ongoing = validateSubscriptionInput({ ...base, totalMonthsRaw: '0' }, 'en');
+  assert.equal(ongoing.valid, true);
+  assert.equal(ongoing.parsedTotalMonths, 0);
+
+  const blankAsOngoing = validateSubscriptionInput({ ...base, totalMonthsRaw: '' }, 'en');
+  assert.equal(blankAsOngoing.valid, true);
+  assert.equal(blankAsOngoing.parsedTotalMonths, 0);
+
+  const oneYear = validateSubscriptionInput({ ...base, totalMonthsRaw: '12' }, 'en');
+  assert.equal(oneYear.valid, true);
+  assert.equal(oneYear.parsedTotalMonths, 12);
+
+  const maxTerm = validateSubscriptionInput({ ...base, totalMonthsRaw: '120' }, 'en');
+  assert.equal(maxTerm.valid, true);
+  assert.equal(maxTerm.parsedTotalMonths, 120);
+
+  const negative = validateSubscriptionInput({ ...base, totalMonthsRaw: '-1' }, 'en');
+  assert.equal(negative.valid, false);
+  assert.equal(negative.errors.totalMonths, EN_DICT.validation.totalMonthsRange);
+
+  const overMax = validateSubscriptionInput({ ...base, totalMonthsRaw: '121' }, 'en');
+  assert.equal(overMax.valid, false);
+  assert.equal(overMax.errors.totalMonths, EN_DICT.validation.totalMonthsRange);
+
+  const decimal = validateSubscriptionInput({ ...base, totalMonthsRaw: '3.5' }, 'en');
+  assert.equal(decimal.valid, false);
+  assert.equal(decimal.errors.totalMonths, EN_DICT.validation.totalMonthsRange);
+});
+
+test('recurring duration tracking, auto-charge gating on renewal date, and completed exclusion', () => {
+  const today = new Date(2026, 10, 18); // 2026-11-18
+  const baseSub: Subscription = {
+    id: 'sub_gym',
+    uid: 'u1',
+    name: 'Fitness Club',
+    group: 'memberships',
+    frequency: 'monthly',
+    subtype: 'fitness',
+    amount: 60,
+    currency: 'USD',
+    billingDay: 18,
+    billingDayOfWeek: 3,
+    remindDaysBefore: 3,
+    totalMonths: 3,
+    autoPay: true,
+    categoryId: 'cat_food',
+    accountId: 'acc_1',
+    active: true,
+    notes: '',
+  };
+
+  assert.equal(getNormalizedTotalMonths(baseSub), 3);
+  assert.equal(getNormalizedTotalMonths({ frequency: 'weekly', totalMonths: 12 }), 0);
+  assert.equal(isSubscriptionAutoPayEnabled(baseSub), true);
+  assert.equal(isSubscriptionAutoPayEnabled({ autoPay: false }), false);
+
+  // Prior months paid twice -> 2 / 3 charged; due today (18th) -> eligible for 3rd auto-charge
+  const twoPriorCharges: Transaction[] = [
+    {
+      id: 'tx_r1',
+      uid: 'u1',
+      type: 'expense',
+      amount: 60,
+      currency: 'USD',
+      categoryId: 'cat_food',
+      accountId: 'acc_1',
+      toAccountId: '',
+      recurringId: 'sub_gym',
+      date: '2026-09-18',
+      merchant: 'Fitness Club',
+      notes: 'Auto',
+    },
+    {
+      id: 'tx_r2',
+      uid: 'u1',
+      type: 'expense',
+      amount: 60,
+      currency: 'USD',
+      categoryId: 'cat_food',
+      accountId: 'acc_1',
+      toAccountId: '',
+      recurringId: 'sub_gym',
+      date: '2026-10-18',
+      merchant: 'Fitness Club',
+      notes: 'Auto',
+    },
+  ];
+
+  assert.equal(getSubscriptionChargedCount(baseSub, twoPriorCharges), 2);
+  assert.equal(isSubscriptionCompleted(baseSub, twoPriorCharges), false);
+
+  const dueCheck = shouldAutoChargeRecurringToday(
+    baseSub,
+    twoPriorCharges,
+    sampleAccounts,
+    sampleCategories,
+    today
+  );
+  assert.equal(dueCheck.eligible, true);
+  assert.equal(dueCheck.chargeDateISO, '2026-11-18');
+  assert.equal(dueCheck.accountId, 'acc_1');
+  assert.equal(dueCheck.categoryId, 'cat_food');
+  assert.equal(dueCheck.chargedCount, 2);
+  assert.equal(dueCheck.totalMonths, 3);
+
+  // If user changed billingDay to future date (e.g. 25th), does NOT auto-charge today
+  const rescheduledCheck = shouldAutoChargeRecurringToday(
+    { ...baseSub, billingDay: 25 },
+    twoPriorCharges,
+    sampleAccounts,
+    sampleCategories,
+    today
+  );
+  assert.equal(rescheduledCheck.eligible, false);
+
+  // If autoPay disabled or no active account, does NOT auto-charge
+  assert.equal(
+    shouldAutoChargeRecurringToday(
+      { ...baseSub, autoPay: false },
+      twoPriorCharges,
+      sampleAccounts,
+      sampleCategories,
+      today
+    ).eligible,
+    false
+  );
+  assert.equal(
+    shouldAutoChargeRecurringToday(
+      { ...baseSub, accountId: '' },
+      twoPriorCharges,
+      sampleAccounts,
+      sampleCategories,
+      today
+    ).eligible,
+    false
+  );
+
+  // Once 3rd charge is recorded this cycle -> already charged & marked completed
+  const threeCharges: Transaction[] = [
+    ...twoPriorCharges,
+    {
+      id: 'auto_sub_gym_2026-11-18',
+      uid: 'u1',
+      type: 'expense',
+      amount: 60,
+      currency: 'USD',
+      categoryId: 'cat_food',
+      accountId: 'acc_1',
+      toAccountId: '',
+      recurringId: 'sub_gym',
+      date: '2026-11-18',
+      merchant: 'Fitness Club',
+      notes: 'Automatically logged on renewal date',
+    },
+  ];
+
+  assert.equal(getSubscriptionChargedCount(baseSub, threeCharges), 3);
+  assert.equal(isSubscriptionCompleted(baseSub, threeCharges), true);
+  assert.equal(
+    shouldAutoChargeRecurringToday(baseSub, threeCharges, sampleAccounts, sampleCategories, today)
+      .eligible,
+    false
+  );
+
+  // Completed fixed-term subscription is excluded from active monthly group totals and renewal alerts
+  const ongoingSub: Subscription = {
+    ...baseSub,
+    id: 'sub_ongoing',
+    name: 'Cloud Storage',
+    group: 'subscriptions',
+    amount: 10,
+    billingDay: 19,
+    totalMonths: 0,
+  };
+  const totalsWithCompleted = computeRecurringGroupTotals([baseSub, ongoingSub], 'monthly', {
+    transactions: threeCharges,
+  });
+  assert.equal(totalsWithCompleted.memberships, 0);
+  assert.equal(totalsWithCompleted.subscriptions, 10);
+  assert.equal(totalsWithCompleted.total, 10);
+
+  const alertsWithCompleted = getUpcomingRenewalAlerts([baseSub, ongoingSub], today, threeCharges);
+  assert.deepEqual(
+    alertsWithCompleted.map((a) => a.subscription.id),
+    ['sub_ongoing']
+  );
+
+  // Completed item still shows as paid in the November period
+  assert.equal(
+    isRecurringPaidInPeriod({ ...baseSub, active: false }, threeCharges, 'monthly', '2026-11', '2026-11-16'),
+    true
+  );
+});
+
+test('backup JSON roundtrips subscription totalMonths and autoPay and EN/MN dictionaries stay in parity', () => {
+  const sub: Subscription = {
+    id: 'sub_duration',
+    uid: 'u1',
+    name: 'Design Suite',
+    group: 'subscriptions',
+    frequency: 'monthly',
+    subtype: 'software',
+    amount: 30,
+    currency: 'USD',
+    billingDay: 18,
+    billingDayOfWeek: 3,
+    remindDaysBefore: 2,
+    totalMonths: 6,
+    autoPay: false,
+    categoryId: 'cat_food',
+    accountId: 'acc_1',
+    active: true,
+    notes: '6-month promo',
+  };
+
+  const backup = createBackupJSON(
+    'USD',
+    sampleAccounts,
+    sampleCategories,
+    [],
+    [],
+    [sub],
+    'en',
+    'dark'
+  );
+
+  const parsed = parseAndValidateBackupJSON(JSON.stringify(backup));
+  assert.equal('data' in parsed, true);
+  if ('data' in parsed && parsed.data.subscriptions) {
+    assert.equal(parsed.data.subscriptions.length, 1);
+    assert.equal(parsed.data.subscriptions[0].totalMonths, 6);
+    assert.equal(parsed.data.subscriptions[0].autoPay, false);
+  } else {
+    assert.fail('Expected parsed backup to include subscriptions');
+  }
+
+  assert.deepEqual(Object.keys(EN_DICT.subscriptions).sort(), Object.keys(MN_DICT.subscriptions).sort());
+  assert.deepEqual(Object.keys(EN_DICT.validation).sort(), Object.keys(MN_DICT.validation).sort());
+  assert.deepEqual(Object.keys(EN_DICT.toasts).sort(), Object.keys(MN_DICT.toasts).sort());
+});
+
+test('Build 1: getEffectiveGoalCurrentAmount & syncLinkedGoalsList mirror linked account with FX conversion and clamp negatives', () => {
+  const mntSavings: Account = {
+    id: 'acc_sav_mnt',
+    uid: 'u1',
+    name: 'MNT Savings',
+    type: 'savings',
+    currency: 'MNT',
+    bankName: 'khan',
+    customBankName: '',
+    accountNumber: '5021 9999',
+    balance: 6800000,
+    archived: false,
+  };
+  const negativeChecking: Account = {
+    id: 'acc_neg',
+    uid: 'u1',
+    name: 'Overdrawn',
+    type: 'checking',
+    currency: 'USD',
+    bankName: 'tdb',
+    customBankName: '',
+    accountNumber: '4000 1111',
+    balance: -250,
+    archived: false,
+  };
+
+  const rates = { USD: 1, MNT: 3400 };
+  const syncedGoal: Goal = {
+    id: 'goal_1',
+    uid: 'u1',
+    name: 'Emergency USD',
+    category: 'emergency',
+    targetAmount: 5000,
+    currentAmount: 100,
+    currency: 'USD',
+    targetDate: '2027-01-01',
+    linkedAccountId: 'acc_sav_mnt',
+    syncWithAccount: true,
+    notes: '',
+  };
+  const clampedGoal: Goal = {
+    ...syncedGoal,
+    id: 'goal_2',
+    currentAmount: 50,
+    linkedAccountId: 'acc_neg',
+    syncWithAccount: true,
+  };
+  const manualGoal: Goal = {
+    ...syncedGoal,
+    id: 'goal_3',
+    currentAmount: 420,
+    linkedAccountId: 'acc_sav_mnt',
+    syncWithAccount: false,
+  };
+
+  assert.equal(getEffectiveGoalCurrentAmount(syncedGoal, [mntSavings, negativeChecking], rates, 'USD'), 2000);
+  assert.equal(getEffectiveGoalCurrentAmount(clampedGoal, [mntSavings, negativeChecking], rates, 'USD'), 0);
+  assert.equal(getEffectiveGoalCurrentAmount(manualGoal, [mntSavings, negativeChecking], rates, 'USD'), 420);
+
+  const syncedList = syncLinkedGoalsList([syncedGoal, clampedGoal, manualGoal], [mntSavings, negativeChecking], rates, 'USD');
+  assert.equal(syncedList[0].currentAmount, 2000);
+  assert.equal(syncedList[1].currentAmount, 0);
+  assert.equal(syncedList[2].currentAmount, 420);
+});
+
+test('Build 2: virtual_card validation, computeAccountRecurringCommitments shortfall, and unpaid remaining calculation', () => {
+  const virtualValidation = validateAccountInput({
+    name: 'Online Subs Virtual',
+    type: 'virtual_card',
+    currency: 'USD',
+    bankName: 'golomt',
+    customBankName: '',
+    accountNumber: '4111 2222 8382',
+    balanceRaw: '25',
+    isCreate: true,
+  });
+  assert.equal(virtualValidation.valid, true);
+  assert.deepEqual(virtualValidation.errors, {});
+
+  const vCard: Account = {
+    id: 'acc_vcard',
+    uid: 'u1',
+    name: 'Online Virtual',
+    type: 'virtual_card',
+    currency: 'USD',
+    bankName: 'khan',
+    customBankName: '',
+    accountNumber: '4400 8382',
+    balance: 25,
+    archived: false,
+  };
+
+  const subPaid: Subscription = {
+    id: 'sub_netflix',
+    uid: 'u1',
+    name: 'Netflix',
+    group: 'subscriptions',
+    frequency: 'monthly',
+    subtype: 'software',
+    amount: 20,
+    currency: 'USD',
+    billingDay: 5,
+    remindDaysBefore: 3,
+    totalMonths: 0,
+    autoPay: true,
+    categoryId: 'cat_food',
+    accountId: 'acc_vcard',
+    active: true,
+    notes: '',
+  };
+
+  const subUnpaidWeekly: Subscription = {
+    id: 'sub_weekly_box',
+    uid: 'u1',
+    name: 'Meal Kit',
+    group: 'subscriptions',
+    frequency: 'weekly',
+    subtype: 'general',
+    amount: 15,
+    currency: 'USD',
+    billingDay: 1,
+    billingDayOfWeek: 5, // Friday; Nov 2026 has 4 Fridays (6, 13, 20, 27)
+    remindDaysBefore: 2,
+    totalMonths: 0,
+    autoPay: true,
+    categoryId: 'cat_food',
+    accountId: 'acc_vcard',
+    active: true,
+    notes: '',
+  };
+
+  const subCompleted: Subscription = {
+    id: 'sub_done',
+    uid: 'u1',
+    name: 'Finished Trial',
+    group: 'subscriptions',
+    frequency: 'monthly',
+    subtype: 'software',
+    amount: 99,
+    currency: 'USD',
+    billingDay: 10,
+    remindDaysBefore: 2,
+    totalMonths: 1,
+    autoPay: true,
+    categoryId: 'cat_food',
+    accountId: 'acc_vcard',
+    active: true,
+    notes: '',
+  };
+
+  const txs: Transaction[] = [
+    {
+      id: 'tx_nf_nov',
+      uid: 'u1',
+      type: 'expense',
+      amount: 20,
+      currency: 'USD',
+      categoryId: 'cat_food',
+      accountId: 'acc_vcard',
+      toAccountId: '',
+      recurringId: 'sub_netflix',
+      date: '2026-11-05',
+      merchant: 'Netflix',
+      notes: '',
+    },
+    {
+      id: 'tx_mk_1',
+      uid: 'u1',
+      type: 'expense',
+      amount: 15,
+      currency: 'USD',
+      categoryId: 'cat_food',
+      accountId: 'acc_vcard',
+      toAccountId: '',
+      recurringId: 'sub_weekly_box',
+      date: '2026-11-06',
+      merchant: 'Meal Kit',
+      notes: '',
+    },
+    {
+      id: 'tx_done',
+      uid: 'u1',
+      type: 'expense',
+      amount: 99,
+      currency: 'USD',
+      categoryId: 'cat_food',
+      accountId: 'acc_vcard',
+      toAccountId: '',
+      recurringId: 'sub_done',
+      date: '2026-10-10',
+      merchant: 'Finished Trial',
+      notes: '',
+    },
+  ];
+
+  const commitments = computeAccountRecurringCommitments(
+    [vCard, ...sampleAccounts],
+    [subPaid, subUnpaidWeekly, subCompleted],
+    txs,
+    'USD',
+    DEFAULT_USD_EXCHANGE_RATES,
+    new Date(2026, 10, 18) // Nov 18, 2026
+  );
+
+  const vc = commitments['acc_vcard'];
+  assert.equal(vc.recurringCount, 2); // excludes completed sub
+  // Remaining in Nov 2026: Netflix already paid (0), Meal Kit has 4 Fridays - 1 paid = 3 * $15 = $45
+  assert.equal(vc.remainingDueInMonth, 45);
+  // Available balance $25 vs $45 remaining => $20 shortfall
+  assert.equal(vc.shortfall, 20);
+  // Monthly load = 20 + 15 * (30/7) = 84.29
+  assert.equal(vc.monthlyTotal, 84.29);
+});
+
+test('Build 3 & 4: backup v3 roundtrips virtual_card, goal.syncWithAccount, loan.autoPay, tx links & EN/MN dictionaries', () => {
+  const virtualAcc: Account = {
+    id: 'acc_vc',
+    uid: 'u1',
+    name: 'Virtual Card',
+    type: 'virtual_card',
+    currency: 'MNT',
+    bankName: 'golomt',
+    customBankName: '',
+    accountNumber: '4444 8382',
+    balance: 50000,
+    archived: false,
+  };
+  const goal: Goal = {
+    id: 'goal_sync',
+    uid: 'u1',
+    name: 'Laptop Fund',
+    category: 'general',
+    targetAmount: 2000000,
+    currentAmount: 50000,
+    currency: 'MNT',
+    targetDate: '2027-06-01',
+    linkedAccountId: 'acc_vc',
+    syncWithAccount: true,
+    notes: '',
+  };
+  const loan: Loan = {
+    id: 'loan_car',
+    uid: 'u1',
+    name: 'Car Loan',
+    loanType: 'auto',
+    principalAmount: 10000000,
+    remainingBalance: 5000000,
+    interestRate: 12,
+    monthlyPayment: 450000,
+    dueDay: 18,
+    currency: 'MNT',
+    linkedAccountId: 'acc_vc',
+    autoPay: true,
+    notes: '',
+  };
+  const tx: Transaction = {
+    id: 'btx_entry1',
+    uid: 'u1',
+    type: 'expense',
+    amount: 25000,
+    currency: 'MNT',
+    categoryId: 'cat_food',
+    accountId: 'acc_vc',
+    toAccountId: '',
+    goalId: 'goal_sync',
+    businessEntryId: 'entry1',
+    date: '2026-11-18',
+    merchant: 'Ad Spend',
+    notes: 'Mirrored',
+  };
+
+  const backup = createBackupJSON(
+    'MNT',
+    [virtualAcc],
+    sampleCategories,
+    [tx],
+    [],
+    [],
+    'en',
+    'dark',
+    { goals: [goal], loans: [loan] }
+  );
+  const parsed = parseAndValidateBackupJSON(JSON.stringify(backup));
+  assert.equal('data' in parsed && parsed.ok, true);
+  if ('data' in parsed && parsed.ok) {
+    assert.equal(parsed.data.accounts[0].type, 'virtual_card');
+    assert.equal(parsed.data.goals?.[0].syncWithAccount, true);
+    assert.equal(parsed.data.loans?.[0].autoPay, true);
+    assert.equal(parsed.data.transactions[0].goalId, 'goal_sync');
+    assert.equal(parsed.data.transactions[0].businessEntryId, 'entry1');
+  } else {
+    assert.fail('Expected backup v3 parse to succeed');
+  }
+
+  for (const section of ['accounts', 'goals', 'business', 'transactions', 'subscriptions'] as const) {
+    assert.deepEqual(Object.keys(EN_DICT[section]).sort(), Object.keys(MN_DICT[section]).sort());
+  }
+});
+
+test('Build 4: isLoanAutoPayEnabled & shouldAutoPayLoanToday enforce strict opt-in, dueDay match, idempotency, and payoff cap', () => {
+  const today = new Date(2026, 10, 18); // Nov 18, 2026
+  const legacyLoan: Loan = {
+    id: 'loan_legacy',
+    uid: 'u1',
+    name: 'Legacy Loan',
+    loanType: 'personal',
+    principalAmount: 1000,
+    remainingBalance: 500,
+    interestRate: 10,
+    monthlyPayment: 100,
+    dueDay: 18,
+    currency: 'USD',
+    linkedAccountId: 'acc_1',
+    notes: '',
+  };
+  assert.equal(isLoanAutoPayEnabled(legacyLoan), false);
+  assert.equal(
+    shouldAutoPayLoanToday(legacyLoan, [], sampleAccounts, sampleCategories, today).eligible,
+    false
+  );
+
+  const optedInLoan: Loan = {
+    ...legacyLoan,
+    id: 'loan_optin',
+    autoPay: true,
+    remainingBalance: 75,
+    monthlyPayment: 100,
+  };
+  assert.equal(isLoanAutoPayEnabled(optedInLoan), true);
+
+  const dueCheck = shouldAutoPayLoanToday(optedInLoan, [], sampleAccounts, sampleCategories, today);
+  assert.equal(dueCheck.eligible, true);
+  assert.equal(dueCheck.chargeDateISO, '2026-11-18');
+  assert.equal(dueCheck.accountId, 'acc_1');
+  assert.equal(dueCheck.categoryId, 'cat_housing');
+  // Capped at remainingBalance (75 < 100)
+  assert.equal(dueCheck.paymentAmount, 75);
+
+  // Same-month transaction prevents duplicate auto-pay
+  const paidThisMonth: Transaction[] = [
+    {
+      id: 'autoloan_loan_optin_2026-11-18',
+      uid: 'u1',
+      type: 'expense',
+      amount: 75,
+      currency: 'USD',
+      categoryId: 'cat_housing',
+      accountId: 'acc_1',
+      toAccountId: '',
+      loanId: 'loan_optin',
+      date: '2026-11-18',
+      merchant: 'Legacy Loan',
+      notes: '',
+    },
+  ];
+  assert.equal(
+    shouldAutoPayLoanToday(optedInLoan, paidThisMonth, sampleAccounts, sampleCategories, today).eligible,
+    false
+  );
+
+  // Archived linked account cannot auto-pay
+  const archivedAccounts = sampleAccounts.map((a) =>
+    a.id === 'acc_1' ? { ...a, archived: true } : a
+  );
+  assert.equal(
+    shouldAutoPayLoanToday(optedInLoan, [], archivedAccounts, sampleCategories, today).eligible,
+    false
+  );
+});
+
+test('Build 4: parseSpreadsheetBufferToTable parses .xlsx with bank metadata header rows and buildImportPreviewRows matches Recurring, Loan, and Transfer', () => {
+  // Build an in-memory .xlsx workbook mimicking a Khan Bank statement with metadata banner rows
+  const aoa: unknown[][] = [
+    ['KHAN BANK STATEMENT'],
+    ['Account: 5021 4892 10'],
+    ['Date', 'Description', 'Debit', 'Credit', 'Notes'],
+    ['18.11.2026', 'Netflix Monthly', '20', '', 'Streaming'],
+    [new Date(2026, 10, 17), 'Car Loan Payment', '300', '', 'Auto loan'],
+    ['16.11.2026', 'Transfer to 8382 Virtual', '50', '', 'Top up'],
+    ['15.11.2026', 'Acme Payroll Salary', '', '2500', 'Monthly pay'],
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Statement');
+  const xlsxOut = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+
+  const table = parseSpreadsheetBufferToTable(xlsxOut);
+  assert.deepEqual(table.headers, ['Date', 'Description', 'Debit', 'Credit', 'Notes']);
+  assert.equal(table.rows.length, 4);
+
+  const mapping = detectColumnMapping(table.headers);
+  const virtualAccount: Account = {
+    id: 'acc_vc',
+    uid: 'u1',
+    name: 'Online Virtual',
+    type: 'virtual_card',
+    currency: 'USD',
+    bankName: 'khan',
+    customBankName: '',
+    accountNumber: '4400 8382',
+    balance: 10,
+    archived: false,
+  };
+  const sub: Subscription = {
+    id: 'sub_nf',
+    uid: 'u1',
+    name: 'Netflix',
+    group: 'subscriptions',
+    frequency: 'monthly',
+    subtype: 'software',
+    amount: 20,
+    currency: 'USD',
+    billingDay: 18,
+    remindDaysBefore: 2,
+    categoryId: 'cat_food',
+    accountId: 'acc_1',
+    active: true,
+    notes: '',
+  };
+  const loan: Loan = {
+    id: 'loan_car',
+    uid: 'u1',
+    name: 'Car Loan',
+    loanType: 'auto',
+    principalAmount: 10000,
+    remainingBalance: 5000,
+    interestRate: 8,
+    monthlyPayment: 300,
+    dueDay: 17,
+    currency: 'USD',
+    linkedAccountId: 'acc_1',
+    autoPay: true,
+    notes: '',
+  };
+
+  const preview = buildImportPreviewRows({
+    rows: table.rows,
+    mapping,
+    accountId: 'acc_1',
+    accountCurrency: 'USD',
+    categories: sampleCategories,
+    existingTransactions: [],
+    subscriptions: [sub],
+    loans: [loan],
+    accounts: [...sampleAccounts, virtualAccount],
+  });
+
+  assert.equal(preview.length, 4);
+  assert.equal(preview[0].matchReason, 'recurring');
+  assert.equal(preview[0].matchedRecurringId, 'sub_nf');
+  assert.equal(preview[0].date, '2026-11-18');
+
+  assert.equal(preview[1].matchReason, 'loan');
+  assert.equal(preview[1].matchedLoanId, 'loan_car');
+  assert.equal(preview[1].date, '2026-11-17');
+
+  assert.equal(preview[2].matchReason, 'transfer');
+  assert.equal(preview[2].type, 'transfer');
+  assert.equal(preview[2].toAccountId, 'acc_vc');
+
+  assert.equal(preview[3].type, 'income');
+  assert.equal(preview[3].categoryId, 'cat_salary');
+
+  const txInputs = previewRowsToTransactionInputs(preview, 'acc_1', 'USD');
+  assert.equal(txInputs.length, 4);
+  assert.equal(txInputs[0].recurringId, 'sub_nf');
+  assert.equal(txInputs[1].loanId, 'loan_car');
+  assert.equal(txInputs[2].toAccountId, 'acc_vc');
+  assert.equal(txInputs[2].categoryId, 'transfer');
+});
+
+test('recurring income (salary) auto-deposits, computes net recurring totals without polluting bill commitments, roundtrips backup, and matches statement imports', () => {
+  const salarySub: Subscription = {
+    id: 'sub_salary',
+    uid: 'u1',
+    name: 'Monthly Salary',
+    kind: 'income',
+    group: 'income',
+    frequency: 'monthly',
+    subtype: 'salary',
+    amount: 4500,
+    currency: 'USD',
+    billingDay: 19,
+    billingDayOfWeek: 1,
+    remindDaysBefore: 2,
+    totalMonths: 12,
+    autoPay: true,
+    categoryId: 'cat_salary',
+    accountId: 'acc_1',
+    active: true,
+    notes: 'Primary employer payroll',
+  };
+  const rentSub: Subscription = {
+    id: 'sub_rent_2',
+    uid: 'u1',
+    name: 'Rent',
+    kind: 'expense',
+    group: 'housing_utilities',
+    frequency: 'monthly',
+    subtype: 'rent',
+    amount: 1500,
+    currency: 'USD',
+    billingDay: 20,
+    billingDayOfWeek: 1,
+    remindDaysBefore: 3,
+    autoPay: true,
+    categoryId: 'cat_housing',
+    accountId: 'acc_1',
+    active: true,
+    notes: '',
+  };
+
+  assert.equal(getNormalizedRecurringKind(salarySub), 'income');
+  assert.equal(getNormalizedRecurringKind(rentSub), 'expense');
+
+  // Auto-deposit due today (Nov 19, 2026) returns kind: 'income' and income category
+  const todayRef = new Date(2026, 10, 19, 10, 0, 0);
+  const autoCheck = shouldAutoChargeRecurringToday(
+    salarySub,
+    [],
+    sampleAccounts,
+    sampleCategories,
+    todayRef
+  );
+  assert.equal(autoCheck.eligible, true);
+  assert.equal(autoCheck.kind, 'income');
+  assert.equal(autoCheck.categoryId, 'cat_salary');
+  assert.equal(autoCheck.chargeDateISO, '2026-11-19');
+
+  // Existing income tx prevents duplicate auto-deposit; an unrelated expense does not block it
+  const existingExpense: Transaction = {
+    id: 'tx_exp_same_day',
+    uid: 'u1',
+    type: 'expense',
+    amount: 4500,
+    currency: 'USD',
+    categoryId: 'cat_food',
+    accountId: 'acc_1',
+    toAccountId: '',
+    recurringId: 'sub_salary',
+    date: '2026-11-19',
+    merchant: 'Monthly Salary',
+    notes: '',
+  };
+  assert.equal(
+    shouldAutoChargeRecurringToday(salarySub, [existingExpense], sampleAccounts, sampleCategories, todayRef).eligible,
+    true
+  );
+
+  const existingIncome: Transaction = {
+    ...existingExpense,
+    id: 'tx_inc_same_day',
+    type: 'income',
+    categoryId: 'cat_salary',
+  };
+  assert.equal(
+    shouldAutoChargeRecurringToday(salarySub, [existingIncome], sampleAccounts, sampleCategories, todayRef).eligible,
+    false
+  );
+
+  // Totals keep recurring expenses total separate from recurring income while exposing income & net
+  const totals = computeRecurringGroupTotals([salarySub, rentSub], 'monthly');
+  assert.equal(totals.income, 4500);
+  assert.equal(totals.housing_utilities, 1500);
+  assert.equal(totals.total, 1500);
+  assert.equal(totals.net, 3000);
+
+  // Account bill commitments must NOT treat recurring income as an outgoing bill shortfall
+  const lowBalanceAccount: Account = { ...sampleAccounts[0], balance: 100 };
+  const commitments = computeAccountRecurringCommitments(
+    [lowBalanceAccount],
+    [salarySub],
+    [],
+    'USD'
+  );
+  assert.equal(commitments[lowBalanceAccount.id]?.recurringCount, 0);
+  assert.equal(commitments[lowBalanceAccount.id]?.monthlyTotal, 0);
+  assert.equal(commitments[lowBalanceAccount.id]?.remainingDueInMonth, 0);
+  assert.equal(commitments[lowBalanceAccount.id]?.shortfall, 0);
+
+  // Backup JSON roundtrip preserves kind='income', group='income', subtype='salary'
+  const backup = createBackupJSON(
+    'USD',
+    sampleAccounts,
+    sampleCategories,
+    [],
+    [],
+    [salarySub, rentSub],
+    'en',
+    'dark'
+  );
+  const parsed = parseAndValidateBackupJSON(JSON.stringify(backup));
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) {
+    const restoredSalary = parsed.data.subscriptions?.find((s) => s.id === 'sub_salary');
+    assert.ok(restoredSalary);
+    assert.equal(restoredSalary?.kind, 'income');
+    assert.equal(restoredSalary?.group, 'income');
+    assert.equal(restoredSalary?.subtype, 'salary');
+  }
+
+  // Bank statement CSV import matches recurring salary credit
+  const csv = [
+    'Date,Description,Amount',
+    '2026-11-19,Monthly Salary Direct Deposit,4500',
+  ].join('\n');
+  const table = parseCSVText(csv);
+  const mapping = detectColumnMapping(table.headers);
+  const preview = buildImportPreviewRows({
+    rows: table.rows,
+    mapping,
+    accountId: 'acc_1',
+    accountCurrency: 'USD',
+    categories: sampleCategories,
+    existingTransactions: [],
+    subscriptions: [salarySub, rentSub],
+    loans: [],
+    accounts: sampleAccounts,
+  });
+  assert.equal(preview.length, 1);
+  assert.equal(preview[0].type, 'income');
+  assert.equal(preview[0].matchReason, 'recurring');
+  assert.equal(preview[0].matchedRecurringId, 'sub_salary');
+  const txInputs = previewRowsToTransactionInputs(preview, 'acc_1', 'USD');
+  assert.equal(txInputs[0].recurringId, 'sub_salary');
+});
+
+test('recurring business income subtype auto-deposits, credits account balance, and roundtrips in backup JSON', () => {
+  const businessIncomeSub: Subscription = {
+    id: 'sub_biz_draw',
+    uid: 'u1',
+    name: 'Studio Retainer & Owner Draw',
+    kind: 'income',
+    group: 'income',
+    frequency: 'monthly',
+    subtype: 'business',
+    amount: 2200,
+    currency: 'USD',
+    billingDay: 19,
+    billingDayOfWeek: 1,
+    remindDaysBefore: 3,
+    autoPay: true,
+    categoryId: 'cat_salary',
+    accountId: 'acc_1',
+    active: true,
+    notes: 'Monthly business owner draw',
+  };
+
+  const todayRef = new Date(2026, 10, 19, 11, 0, 0);
+  const autoCheck = shouldAutoChargeRecurringToday(
+    businessIncomeSub,
+    [],
+    sampleAccounts,
+    sampleCategories,
+    todayRef
+  );
+  assert.equal(autoCheck.eligible, true);
+  assert.equal(autoCheck.kind, 'income');
+
+  // Verify automatic balance credit delta is positive
+  const deltas = computeTransactionBalanceDeltas(
+    {
+      type: autoCheck.kind,
+      amount: businessIncomeSub.amount,
+      currency: 'USD',
+      accountId: autoCheck.accountId,
+      toAccountId: '',
+    },
+    null,
+    buildAccountCurrencyMap(sampleAccounts, 'USD'),
+    DEFAULT_USD_EXCHANGE_RATES,
+    'USD'
+  );
+  assert.deepEqual(deltas, { acc_1: 2200 });
+
+  // Verify backup JSON roundtrip preserves subtype='business'
+  const backup = createBackupJSON(
+    'USD',
+    sampleAccounts,
+    sampleCategories,
+    [],
+    [],
+    [businessIncomeSub],
+    'en',
+    'dark'
+  );
+  const parsed = parseAndValidateBackupJSON(JSON.stringify(backup));
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) {
+    const restored = parsed.data.subscriptions?.find((s) => s.id === 'sub_biz_draw');
+    assert.ok(restored);
+    assert.equal(restored?.kind, 'income');
+    assert.equal(restored?.group, 'income');
+    assert.equal(restored?.subtype, 'business');
+  }
+});
+
+
+
 
