@@ -19,23 +19,40 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Verify required files
+        run: |
+          if [ ! -f firebase-applet-config.json ]; then
+            echo "::error::Missing firebase-applet-config.json in the repository root. Commit firebase-applet-config.json so Vite can bundle the Firebase config."
+            exit 1
+          fi
 
       - name: Install dependencies
-        run: npm install
+        run: |
+          if [ -f bun.lock ]; then
+            bun install --frozen-lockfile || bun install
+          else
+            bun install
+          fi
 
       - name: Build production bundle
-        run: npm run build
+        run: bun run build
 
       - name: Prepare GitHub Pages artifacts
         run: |
           cp dist/index.html dist/404.html
           touch dist/.nojekyll
+          if [ -f CNAME ]; then cp CNAME dist/CNAME; fi
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
