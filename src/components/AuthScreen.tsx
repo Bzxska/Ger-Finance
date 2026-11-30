@@ -47,7 +47,9 @@ export function AuthScreen({
         <>
           <div
             className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-65 pointer-events-none"
-            style={{ backgroundImage: `url('/assets/aistudio/Cloudy_background___14_Nov_2026__2.06_pm_efd65788.png')` }}
+            style={{
+              backgroundImage: `url('${import.meta.env.BASE_URL}assets/aistudio/Cloudy_background___14_Nov_2026__2.06_pm_efd65788.png')`,
+            }}
           />
           <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[550px] bg-gradient-to-b from-white/[0.08] via-white/[0.02] to-transparent rounded-full blur-3xl pointer-events-none" />
           <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[560px] h-[400px] bg-white/[0.03] rounded-full blur-3xl pointer-events-none" />
