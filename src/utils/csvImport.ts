@@ -27,6 +27,8 @@ export interface CsvColumnMapping {
   categoryCol: number;
 }
 
+export type CategoryMatchSource = 'csv' | 'recurring' | 'history' | 'keyword' | 'fallback';
+
 export interface ParsedCsvImportRow {
   rowIndex: number;
   rawDate: string;
@@ -36,6 +38,7 @@ export interface ParsedCsvImportRow {
   merchant: string;
   notes: string;
   categoryId: string;
+  categorySource?: CategoryMatchSource;
   toAccountId?: string;
   matchedRecurringId?: string;
   matchedLoanId?: string;
@@ -45,23 +48,94 @@ export interface ParsedCsvImportRow {
   error?: string;
 }
 
-const HEADER_DETECT_RE =
-  /(date|огноо|amount|дүн|merchant|description|утга|тайлбар|debit|credit|зарлага|орлого|notes|category|ангилал|type|төрөл|reference|payee)/i;
+const HEADER_CELL_RE =
+  /(date|огноо|цаг|өдөр|amount|дүн|merchant|description|утга|тайлбар|агуулга|debit|credit|дебит|кредит|зарлага|орлого|notes|memo|category|ангилал|type|төрөл|reference|payee|counterparty|харилцагч|хүлээн авагч|balance|үлдэгдэл|withdrawal|deposit|inflow|outflow)/i;
+
+const SUMMARY_ROW_RE =
+  /^(нийт дүн|нийт орлого|нийт зарлага|нийт|эхний үлдэгдэл|эцсийн үлдэгдэл|үлдэгдэл|дүн|total|totals|subtotal|opening balance|closing balance|ending balance|beginning balance|summary|grand total)(?=$|[\s:.,\-])/i;
+
+function countHeaderMatches(row: string[]): number {
+  let hits = 0;
+  for (const cell of row) {
+    const trimmed = cell.trim();
+    if (!trimmed || trimmed.length > 64) continue;
+    // Skip cells that look like key: value metadata (e.g. "Огноо: 2026-11-01 - 2026-11-30")
+    if (trimmed.includes(':') && /\d{2,}/.test(trimmed)) continue;
+    if (HEADER_CELL_RE.test(trimmed)) {
+      hits += 1;
+    }
+  }
+  return hits;
+}
+
+function findBestHeaderRowIndex(rows: string[][]): number {
+  const scanLimit = Math.min(rows.length, 35);
+  let bestIdx = -1;
+  let bestScore = 0;
+
+  for (let i = 0; i < scanLimit; i++) {
+    const row = rows[i];
+    const nonEmptyCount = row.filter((c) => c.trim().length > 0).length;
+    if (nonEmptyCount < 2) continue;
+    const hits = countHeaderMatches(row);
+    if (hits >= 2 && hits > bestScore) {
+      bestScore = hits;
+      bestIdx = i;
+    }
+  }
+
+  if (bestIdx >= 0) return bestIdx;
+
+  // Fallback: single-keyword match on a multi-column row (excluding date-range metadata lines)
+  for (let i = 0; i < scanLimit; i++) {
+    const row = rows[i];
+    const nonEmptyCount = row.filter((c) => c.trim().length > 0).length;
+    if (nonEmptyCount >= 2 && countHeaderMatches(row) >= 1) {
+      return i;
+    }
+  }
+
+  return -1;
+}
 
 function detectDelimiter(sampleLines: string[]): ',' | ';' | '\t' {
   const candidates: Array<',' | ';' | '\t'> = [',', ';', '\t'];
+  const linesToInspect = sampleLines.slice(0, 40);
+
   let best: ',' | ';' | '\t' = ',';
   let bestScore = -1;
+
   for (const delim of candidates) {
-    let score = 0;
-    for (const line of sampleLines.slice(0, 5)) {
+    const counts: number[] = [];
+    for (const line of linesToInspect) {
       let inQuotes = false;
+      let lineCount = 0;
       for (let i = 0; i < line.length; i++) {
         const ch = line[i];
         if (ch === '"') inQuotes = !inQuotes;
-        else if (!inQuotes && ch === delim) score += 1;
+        else if (!inQuotes && ch === delim) lineCount += 1;
+      }
+      if (lineCount > 0) counts.push(lineCount);
+    }
+
+    if (counts.length === 0) continue;
+
+    // Prefer delimiter that consistently splits many rows into >= 2 columns
+    const freqMap = new Map<number, number>();
+    for (const c of counts) {
+      freqMap.set(c, (freqMap.get(c) ?? 0) + 1);
+    }
+    let modalFreq = 0;
+    let modalCols = 0;
+    for (const [cols, freq] of freqMap.entries()) {
+      if (freq > modalFreq || (freq === modalFreq && cols > modalCols)) {
+        modalFreq = freq;
+        modalCols = cols;
       }
     }
+    const totalCount = counts.reduce((s, c) => s + c, 0);
+    const score = modalFreq * (modalCols + 1) * 10 + totalCount;
+
     if (score > bestScore) {
       bestScore = score;
       best = delim;
@@ -70,10 +144,97 @@ function detectDelimiter(sampleLines: string[]): ',' | ';' | '\t' {
   return best;
 }
 
+export function decodeBankTextBuffer(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length === 0) return '';
+
+  // UTF-16LE BOM
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+  }
+  // UTF-16BE BOM
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+  }
+  // UTF-8 BOM
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    return new TextDecoder('utf-8').decode(bytes.subarray(3));
+  }
+
+  // Heuristic for BOM-less UTF-16LE (many null bytes in odd positions)
+  const sampleLen = Math.min(bytes.length, 200);
+  let nullOdd = 0;
+  let nullEven = 0;
+  for (let i = 0; i < sampleLen; i++) {
+    if (bytes[i] === 0) {
+      if (i % 2 === 1) nullOdd += 1;
+      else nullEven += 1;
+    }
+  }
+  if (nullOdd > sampleLen / 6 && nullEven < sampleLen / 12) {
+    return new TextDecoder('utf-16le').decode(bytes);
+  }
+  if (nullEven > sampleLen / 6 && nullOdd < sampleLen / 12) {
+    return new TextDecoder('utf-16be').decode(bytes);
+  }
+
+  // Try strict UTF-8 first
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    // Fallback for Mongolian / Cyrillic Excel & bank CSVs exported in Windows-1251
+    try {
+      return new TextDecoder('windows-1251').decode(bytes);
+    } catch {
+      return new TextDecoder('iso-8859-1').decode(bytes);
+    }
+  }
+}
+
+function isBinaryOrMarkupSpreadsheet(buffer: ArrayBuffer, fileName: string): boolean {
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith('.xlsx') || lower.endsWith('.xls') || lower.endsWith('.ods')) {
+    return true;
+  }
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length >= 4) {
+    // ZIP header (XLSX / ODS)
+    if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
+      return true;
+    }
+    // OLE2 Compound Document (legacy XLS)
+    if (bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0) {
+      return true;
+    }
+  }
+  // Check for HTML or SpreadsheetML XML disguised as .csv/.xls
+  const head = new TextDecoder('utf-8', { fatal: false })
+    .decode(bytes.subarray(0, Math.min(bytes.length, 512)))
+    .trim()
+    .toLowerCase();
+  if (
+    head.startsWith('<!doctype html') ||
+    head.startsWith('<html') ||
+    head.startsWith('<table') ||
+    head.startsWith('<?xml')
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function parseCSVText(rawText: string): ParsedCsvTable {
-  const cleanText = rawText.replace(/^\uFEFF/, '').trim();
+  let cleanText = rawText.replace(/^\uFEFF/, '').trim();
   if (!cleanText) {
     return { delimiter: ',', headers: [], rows: [] };
+  }
+
+  // Respect Excel's explicit separator directive line (e.g. `sep=;` or `sep=,`)
+  let explicitDelimiter: ',' | ';' | '\t' | null = null;
+  const sepMatch = cleanText.match(/^sep=(,|;|\t)\r?\n/i);
+  if (sepMatch) {
+    explicitDelimiter = sepMatch[1] as ',' | ';' | '\t';
+    cleanText = cleanText.slice(sepMatch[0].length).trim();
   }
 
   const rawLines = cleanText.split(/\r\n|\n|\r/).filter((l) => l.trim().length > 0);
@@ -81,7 +242,7 @@ export function parseCSVText(rawText: string): ParsedCsvTable {
     return { delimiter: ',', headers: [], rows: [] };
   }
 
-  const delimiter = detectDelimiter(rawLines);
+  const delimiter = explicitDelimiter ?? detectDelimiter(rawLines);
   const parsedRows: string[][] = [];
 
   let currentRow: string[] = [];
@@ -104,7 +265,7 @@ export function parseCSVText(rawText: string): ParsedCsvTable {
       continue;
     }
 
-    if (ch === '"') {
+    if (ch === '"' && currentCell.length === 0) {
       inQuotes = true;
     } else if (ch === delimiter) {
       currentRow.push(currentCell.trim());
@@ -133,17 +294,19 @@ export function parseCSVText(rawText: string): ParsedCsvTable {
     return { delimiter, headers: [], rows: [] };
   }
 
-  // Scan the first 12 non-empty rows for a recognizable header row (skips bank metadata banners)
-  const headerIdx = parsedRows
-    .slice(0, 12)
-    .findIndex((row) => row.some((cell) => HEADER_DETECT_RE.test(cell)));
+  const headerIdx = findBestHeaderRowIndex(parsedRows);
 
   if (headerIdx >= 0) {
     const headerRow = parsedRows[headerIdx];
+    const dataRows = parsedRows.slice(headerIdx + 1);
+    const width = Math.max(
+      headerRow.length,
+      dataRows.reduce((max, r) => Math.max(max, r.length), 0)
+    );
     return {
       delimiter,
-      headers: headerRow.map((h, idx) => h || `Column ${idx + 1}`),
-      rows: parsedRows.slice(headerIdx + 1),
+      headers: Array.from({ length: width }, (_, idx) => headerRow[idx]?.trim() || `Column ${idx + 1}`),
+      rows: dataRows.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? '')),
     };
   }
 
@@ -151,7 +314,7 @@ export function parseCSVText(rawText: string): ParsedCsvTable {
   return {
     delimiter,
     headers: Array.from({ length: maxCols }, (_, idx) => `Column ${idx + 1}`),
-    rows: parsedRows,
+    rows: parsedRows.map((r) => Array.from({ length: maxCols }, (_, i) => r[i] ?? '')),
   };
 }
 
@@ -189,20 +352,19 @@ export function parseSpreadsheetBufferToTable(buffer: ArrayBuffer): ParsedCsvTab
     return { delimiter: ',', headers: [], rows: [] };
   }
 
-  const headerIdx = cleanedRows
-    .slice(0, 12)
-    .findIndex((row) => row.some((cell) => HEADER_DETECT_RE.test(cell)));
+  const headerIdx = findBestHeaderRowIndex(cleanedRows);
 
   if (headerIdx >= 0) {
     const headerRow = cleanedRows[headerIdx];
-    const width = headerRow.length;
-    const dataRows = cleanedRows
-      .slice(headerIdx + 1)
-      .map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ''));
+    const dataRows = cleanedRows.slice(headerIdx + 1);
+    const width = Math.max(
+      headerRow.length,
+      dataRows.reduce((max, r) => Math.max(max, r.length), 0)
+    );
     return {
       delimiter: ',',
-      headers: headerRow.map((h, idx) => h || `Column ${idx + 1}`),
-      rows: dataRows,
+      headers: Array.from({ length: width }, (_, idx) => headerRow[idx]?.trim() || `Column ${idx + 1}`),
+      rows: dataRows.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? '')),
     };
   }
 
@@ -214,29 +376,210 @@ export function parseSpreadsheetBufferToTable(buffer: ArrayBuffer): ParsedCsvTab
   };
 }
 
-export function detectColumnMapping(headers: string[]): CsvColumnMapping {
-  const lower = headers.map((h) => h.trim().toLowerCase());
-  const findCol = (patterns: RegExp[]): number =>
-    lower.findIndex((h) => patterns.some((re) => re.test(h)));
+export async function parseBankStatementFile(file: File): Promise<{
+  table: ParsedCsvTable;
+  rawTextPreview: string;
+}> {
+  const buffer = await file.arrayBuffer();
+  if (isBinaryOrMarkupSpreadsheet(buffer, file.name)) {
+    try {
+      const table = parseSpreadsheetBufferToTable(buffer);
+      if (table.rows.length > 0 || table.headers.length > 0) {
+        return { table, rawTextPreview: '' };
+      }
+    } catch {
+      // Fall through to text decoding if SheetJS failed on a plain text file
+    }
+  }
 
-  const dateCol = findCol([/^(tx\s*)?date$/, /огноо/, /transaction\s*date/, /value\s*date/]);
-  const merchantCol = findCol([
+  const decodedText = decodeBankTextBuffer(buffer);
+  const table = parseCSVText(decodedText);
+  return {
+    table,
+    rawTextPreview: decodedText.length <= 200_000 ? decodedText : decodedText.slice(0, 200_000),
+  };
+}
+
+function isBalanceHeader(h: string): boolean {
+  return /(balance|үлдэгдэл|running|closing|opening)/i.test(h);
+}
+
+export function detectColumnMapping(
+  headers: string[],
+  sampleRows: string[][] = []
+): CsvColumnMapping {
+  const lower = headers.map((h) => h.trim().toLowerCase());
+  const findCol = (patterns: RegExp[], exclude?: (h: string, idx: number) => boolean): number =>
+    lower.findIndex(
+      (h, idx) => (!exclude || !exclude(h, idx)) && patterns.some((re) => re.test(h))
+    );
+
+  let dateCol = findCol([
+    /^(tx\s*)?date$/,
+    /огноо/,
+    /transaction\s*date/,
+    /posting\s*date/,
+    /post\s*date/,
+    /booking\s*date/,
+    /value\s*date/,
+    /completed\s*date/,
+    /started\s*date/,
+    /date\s*[&/]\s*time/,
+    /\bdate\b/,
+  ]);
+
+  let merchantCol = findCol([
+    /гүйлгээний\s*утга/,
+    /гүйлгээний\s*агуулга/,
     /merchant/,
     /payee/,
     /description/,
     /details?/,
     /narration/,
+    /narrative/,
+    /particulars/,
     /утга/,
+    /агуулга/,
     /харилцагч/,
-    /гүйлгээний утга/,
+    /хүлээн\s*авагч/,
+    /шилжүүлэгч/,
+    /counterparty/,
+    /beneficiary/,
     /title/,
+    /^name$/,
   ]);
-  const debitCol = findCol([/debit/, /withdrawal/, /outflow/, /зарлага/, /expense/]);
-  const creditCol = findCol([/credit/, /deposit/, /inflow/, /орлого/, /income/]);
-  const amountCol = findCol([/^amount$/, /нийт дүн/, /^дүн$/, /sum/, /value/, /total/]);
-  const typeCol = findCol([/^type$/, /төрөл/, /cr\/dr/, /direction/]);
-  const notesCol = findCol([/notes?/, /memo/, /comment/, /тайлбар/, /reference/]);
+
+  const debitCol = findCol(
+    [
+      /debit/,
+      /дебит/,
+      /withdrawal/,
+      /outflow/,
+      /зарлага/,
+      /expense/,
+      /paid\s*out/,
+      /money\s*out/,
+      /\bdr\b/,
+    ],
+    (h) => isBalanceHeader(h)
+  );
+
+  const creditCol = findCol(
+    [
+      /credit/,
+      /кредит/,
+      /deposit/,
+      /inflow/,
+      /орлого/,
+      /income/,
+      /paid\s*in/,
+      /money\s*in/,
+      /\bcr\b/,
+    ],
+    (h) => isBalanceHeader(h)
+  );
+
+  let amountCol = findCol(
+    [
+      /^amount$/,
+      /transaction\s*amount/,
+      /amount\s*\(/,
+      /\bamount\b/,
+      /гүйлгээний\s*дүн/,
+      /мөнгөн\s*дүн/,
+      /нийт\s*дүн/,
+      /^дүн$/,
+      /\bsum\b/,
+      /\bvalue\b/,
+      /\btotal\b/,
+    ],
+    (h, idx) => isBalanceHeader(h) || idx === debitCol || idx === creditCol
+  );
+
+  const typeCol = findCol([/^type$/, /төрөл/, /cr\/dr/, /dr\/cr/, /direction/, /in\/out/]);
+  const notesCol = findCol(
+    [/notes?/, /memo/, /comment/, /тайлбар/, /reference/, /\bref\b/, /харьцсан\s*данс/],
+    (_, idx) => idx === merchantCol
+  );
   const categoryCol = findCol([/categor/, /ангилал/]);
+
+  // Content-based inference fallback when headers are missing, generic, or unrecognized
+  if (sampleRows.length > 0 && headers.length > 0) {
+    const sample = sampleRows.slice(0, 15);
+
+    if (dateCol < 0) {
+      let bestDateCol = -1;
+      let bestDateHits = 0;
+      for (let col = 0; col < headers.length; col++) {
+        let hits = 0;
+        for (const r of sample) {
+          if (normalizeCsvDate(r[col] ?? '')) hits += 1;
+        }
+        if (hits > bestDateHits && hits >= Math.max(1, Math.floor(sample.length * 0.3))) {
+          bestDateHits = hits;
+          bestDateCol = col;
+        }
+      }
+      if (bestDateCol >= 0) dateCol = bestDateCol;
+    }
+
+    if (amountCol < 0 && debitCol < 0 && creditCol < 0) {
+      let bestAmtCol = -1;
+      let bestAmtScore = 0;
+      for (let col = 0; col < headers.length; col++) {
+        if (col === dateCol || isBalanceHeader(lower[col] ?? '')) continue;
+        let numericHits = 0;
+        let hasSignOrDecimal = 0;
+        for (const r of sample) {
+          const cell = (r[col] ?? '').trim();
+          if (!cell || normalizeCsvDate(cell)) continue;
+          const parsed = parseCsvAmount(cell);
+          if (parsed !== null) {
+            numericHits += 1;
+            if (parsed < 0 || /[.,]/.test(cell)) hasSignOrDecimal += 1;
+          }
+        }
+        const score = numericHits * 2 + hasSignOrDecimal;
+        if (numericHits >= Math.max(1, Math.floor(sample.length * 0.3)) && score > bestAmtScore) {
+          bestAmtScore = score;
+          bestAmtCol = col;
+        }
+      }
+      if (bestAmtCol >= 0) amountCol = bestAmtCol;
+    }
+
+    if (merchantCol < 0) {
+      let bestTextCol = -1;
+      let bestAvgLen = 0;
+      for (let col = 0; col < headers.length; col++) {
+        if (
+          col === dateCol ||
+          col === amountCol ||
+          col === debitCol ||
+          col === creditCol ||
+          col === typeCol ||
+          isBalanceHeader(lower[col] ?? '')
+        ) {
+          continue;
+        }
+        let textLen = 0;
+        let textCount = 0;
+        for (const r of sample) {
+          const cell = (r[col] ?? '').trim();
+          if (!cell) continue;
+          if (normalizeCsvDate(cell) || parseCsvAmount(cell) !== null) continue;
+          textLen += cell.length;
+          textCount += 1;
+        }
+        const avg = textCount > 0 ? textLen / textCount : 0;
+        if (textCount > 0 && avg > bestAvgLen) {
+          bestAvgLen = avg;
+          bestTextCol = col;
+        }
+      }
+      if (bestTextCol >= 0) merchantCol = bestTextCol;
+    }
+  }
 
   return {
     dateCol: dateCol >= 0 ? dateCol : 0,
@@ -262,9 +605,93 @@ function isValidCalendarYMD(y: number, m: number, d: number): boolean {
   return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
 }
 
+const MONTH_NAME_MAP: Record<string, number> = {
+  jan: 1,
+  january: 1,
+  feb: 2,
+  february: 2,
+  mar: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  jun: 6,
+  june: 6,
+  jul: 7,
+  july: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+};
+
 export function normalizeCsvDate(raw: string): string | null {
-  const cleaned = raw.trim().replace(/[T\s].*$/, '');
+  const trimmed = raw.trim().replace(/^['"]+/, '').replace(/['"]+$/, '').trim();
+  if (!trimmed) return null;
+
+  // Mongolian text date: e.g. "2026 оны 11 сарын 14" or "2026 оны 11-р сарын 14"
+  const mnDate = trimmed.match(/(\d{4})\s*оны?\s*(\d{1,2})(?:-р)?\s*сарын?\s*(\d{1,2})/i);
+  if (mnDate) {
+    const y = Number(mnDate[1]);
+    const m = Number(mnDate[2]);
+    const d = Number(mnDate[3]);
+    return isValidCalendarYMD(y, m, d) ? `${y}-${pad2(m)}-${pad2(d)}` : null;
+  }
+
+  // Month-name formats: "14 Nov 2026", "14-Nov-26", "Nov 14, 2026", "November 14 2026"
+  const dMonY = trimmed.match(
+    /^(\d{1,2})[\s\-/.]+([a-zA-Z]{3,9})[\s\-/.,]+(\d{2}|\d{4})(?:[\sT].*)?$/
+  );
+  if (dMonY) {
+    const d = Number(dMonY[1]);
+    const m = MONTH_NAME_MAP[dMonY[2].toLowerCase()];
+    const rawYear = Number(dMonY[3]);
+    const y = dMonY[3].length === 2 ? 2000 + rawYear : rawYear;
+    if (m && isValidCalendarYMD(y, m, d)) return `${y}-${pad2(m)}-${pad2(d)}`;
+  }
+
+  const monDY = trimmed.match(
+    /^([a-zA-Z]{3,9})[\s\-/.]+(\d{1,2}),?[\s\-/.]+(\d{2}|\d{4})(?:[\sT].*)?$/
+  );
+  if (monDY) {
+    const m = MONTH_NAME_MAP[monDY[1].toLowerCase()];
+    const d = Number(monDY[2]);
+    const rawYear = Number(monDY[3]);
+    const y = monDY[3].length === 2 ? 2000 + rawYear : rawYear;
+    if (m && isValidCalendarYMD(y, m, d)) return `${y}-${pad2(m)}-${pad2(d)}`;
+  }
+
+  const cleaned = trimmed.replace(/[T\s].*$/, '');
   if (!cleaned) return null;
+
+  // Compact YYYYMMDD (8 digits)
+  const compactYmd = cleaned.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (compactYmd) {
+    const y = Number(compactYmd[1]);
+    const m = Number(compactYmd[2]);
+    const d = Number(compactYmd[3]);
+    if (isValidCalendarYMD(y, m, d)) return `${y}-${pad2(m)}-${pad2(d)}`;
+  }
+
+  // Excel serial date numbers (roughly 1995-01-01 to 2064-12-31 -> 34700..60266)
+  if (/^\d{5}(?:\.\d+)?$/.test(cleaned)) {
+    const serial = Math.floor(Number(cleaned));
+    if (serial >= 25569 && serial <= 65000) {
+      const utcMs = (serial - 25569) * 86400 * 1000;
+      const dt = new Date(utcMs);
+      const y = dt.getUTCFullYear();
+      const m = dt.getUTCMonth() + 1;
+      const d = dt.getUTCDate();
+      if (isValidCalendarYMD(y, m, d)) return `${y}-${pad2(m)}-${pad2(d)}`;
+    }
+  }
 
   // YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD
   const ymd = cleaned.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
@@ -304,19 +731,65 @@ export function parseCsvAmount(raw: string): number | null {
   let s = raw.trim();
   if (!s) return null;
 
+  // Normalize Unicode minus / dashes
+  s = s.replace(/[\u2212\u2013\u2014]/g, '-');
+
   let isNegative = false;
   if (s.startsWith('(') && s.endsWith(')')) {
     isNegative = true;
-    s = s.slice(1, -1);
+    s = s.slice(1, -1).trim();
   }
-  s = s.replace(/[₮$€¥£,\s\u00A0]/g, '');
+
+  // Detect DR/CR prefixes or suffixes (e.g., "45,000 DR", "CR 100,000")
+  if (/\bDR\b/i.test(s)) {
+    isNegative = true;
+    s = s.replace(/\bDR\b/gi, '').trim();
+  } else if (/\bCR\b/i.test(s)) {
+    s = s.replace(/\bCR\b/gi, '').trim();
+  }
+
+  // Strip currency symbols and 3-letter currency codes
+  s = s.replace(/\b(MNT|USD|EUR|CNY|GBP|KRW|JPY|RUB|AUD|CAD|CHF|HKD)\b/gi, '');
+  s = s.replace(/[₮$€¥£₩₽\s\u00A0\u202F']/g, '');
   if (!s) return null;
+
+  // Handle leading or trailing signs (e.g., "-45,000" or "45,000-")
   if (s.startsWith('-')) {
     isNegative = true;
     s = s.slice(1);
+  } else if (s.endsWith('-')) {
+    isNegative = true;
+    s = s.slice(0, -1);
   } else if (s.startsWith('+')) {
     s = s.slice(1);
+  } else if (s.endsWith('+')) {
+    s = s.slice(0, -1);
   }
+
+  if (!s) return null;
+
+  // Smart decimal vs thousands separator resolution
+  const hasComma = s.includes(',');
+  const hasDot = s.includes('.');
+
+  if (hasComma && hasDot) {
+    // Whichever appears last is the decimal separator
+    if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+      s = s.replace(/\./g, '').replace(',', '.');
+    } else {
+      s = s.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    const commaParts = s.split(',');
+    // Single comma followed by 1 or 2 digits (e.g. "45,50" or "1200,5") -> decimal comma
+    if (commaParts.length === 2 && (commaParts[1].length === 1 || commaParts[1].length === 2)) {
+      s = `${commaParts[0]}.${commaParts[1]}`;
+    } else {
+      s = s.replace(/,/g, '');
+    }
+  }
+
+  if (!/^\d+(?:\.\d+)?$/.test(s)) return null;
   const num = Number(s);
   if (!Number.isFinite(num)) return null;
   return isNegative ? -Math.abs(num) : num;
@@ -330,73 +803,128 @@ const KEYWORD_CATEGORY_RULES: Array<{
   {
     type: 'income',
     preferredIds: ['cat_salary'],
-    keywords: /(salary|payroll|цалин|урамшуулал|bonus|wage|paycheck)/i,
+    keywords: /(salary|payroll|цалин|урамшуулал|аванс|bonus|wage|paycheck|stipend|тэтгэлэг)/i,
   },
   {
     type: 'income',
     preferredIds: ['cat_freelance'],
-    keywords: /(freelance|consulting|invoice|retainer|гэрээ|чөлөөт|upwork|fiverr)/i,
+    keywords:
+      /(freelance|consulting|invoice|retainer|гэрээ|чөлөөт|upwork|fiverr|stripe|paypal|client|зөвлөх|ажлын хөлс)/i,
   },
   {
     type: 'income',
     preferredIds: ['cat_investments'],
-    keywords: /(dividend|interest|stock|crypto|хүү|ногдол ашиг|хөрөнгө)/i,
+    keywords:
+      /(dividend|interest|stock|crypto|хүү|хадгаламжийн хүү|ногдол ашиг|хөрөнгө|cashback|буцаан олголт)/i,
   },
   {
     type: 'expense',
     preferredIds: ['cat_food'],
     keywords:
-      /(nomin|номин|emart|имарт|e-mart|carrefour|orgil|оргил|sansar|сансар|cu\b|gs25|circle|supermarket|grocery|coffee|cafe|кафе|кофе|bakery|restaurant|ресторан|food|хоол|хүнс|kfc|burger|pizza|starbucks|tous|tom n toms)/i,
+      /(nomin|номин|emart|имарт|e-mart|carrefour|orgil|оргил|sansar|сансар|good price|миний дэлгүүр|cu\b|gs25|circle\s*k|supermarket|grocery|groceries|coffee|cafe|кафе|кофе|bakery|restaurant|ресторан|food|хоол|хүнс|kfc|burger|pizza|starbucks|tous|tom n toms|caffebene|rocc?a|wolt|ub\s*eats|doordash|ubereats|grubhub|walmart|costco|whole foods|trader joe|mcdonald|subway|dining|lunch|dinner|breakfast|өдрийн хоол|оройн хоол)/i,
   },
   {
     type: 'expense',
     preferredIds: ['cat_transport'],
     keywords:
-      /(ubcab|taxi|такси|petrovis|петровис|shunkhlai|шунхлай|mt oil|сод монгол|fuel|шатахуун|бензин|uber|lyft|airline|flight|агаарын|автобус|bus|parking|зогсоол)/i,
+      /(ubcab|taxi|такси|petrovis|петровис|shunkhlai|шунхлай|mt\s*oil|magnai|магнай|сод монгол|sod mongol|fuel|gas|petrol|shell|chevron|шатахуун|бензин|uber|lyft|bolt|grab|airline|flight|miat|миат|hunnu|агаарын|автобус|bus|parking|зогсоол|car\s*wash|угаалга|авто засвар|transit|metro|train|rail|toll)/i,
   },
   {
     type: 'expense',
     preferredIds: ['cat_utilities'],
     keywords:
-      /(unitel|юнител|mobicom|мобиком|skytel|скайтел|gmobile|univision|юнивишн|toki|тог|цахилгаан|ус суваг|дулаан|сөх|internet|интернэт|electric|water|utility|ахуйн)/i,
+      /(unitel|юнител|mobicom|мобиком|skytel|скайтел|gmobile|жимобайл|univision|юнивишн|mobinet|kewiko|starlink|toki|тог|цахилгаан|убцтс|ус суваг|дулаан|сөх|internet|интернэт|electric|water|utility|ахуйн|шимтгэл|bank fee|service fee|хураамж|даатгал|insurance|telecom|mobile|phone bill|утасны төлбөр)/i,
   },
   {
     type: 'expense',
     preferredIds: ['cat_housing'],
-    keywords: /(rent|түрээс|орон сууц|байр|mortgage|ипотек|орон|hoa)/i,
+    keywords:
+      /(rent|түрээс|орон сууц|байр|mortgage|ипотек|hoa|property|apartment|airbnb|hotel|зочид буудал|ikea|тавилга|furniture|home depot|барилга)/i,
   },
   {
     type: 'expense',
     preferredIds: ['cat_healthcare'],
     keywords:
-      /(pharmacy|эмийн сан|эм|monos|монос|ази фарм|hospital|эмнэлэг|clinic|dental|шүд|intermed|интермед|health|эрүүл мэнд)/i,
+      /(pharmacy|эмийн сан|(?:^|[\s.,\-/])эм(?=$|[\s.,\-/])|monos|монос|ази фарм|azi pharm|хүрмэн|hospital|эмнэлэг|clinic|dental|шүд|intermed|интермед|grandmed|грандмед|health|эрүүл мэнд|doctor|gym|fitness|фитнес|спорт|workout|spa)/i,
   },
   {
     type: 'expense',
     preferredIds: ['cat_entertainment'],
     keywords:
-      /(netflix|spotify|apple|youtube|steam|playstation|cinema|кино|urgoo|өрнө|iMAX|concert|entertainment|тоглоом)/i,
+      /(netflix|spotify|apple\.com|apple\s*music|icloud|youtube|disney|hbo|openai|chatgpt|claude|anthropic|cursor|adobe|google\s*one|steam|playstation|xbox|nintendo|cinema|кино|urgoo|өргөө|tengis|тэнгис|prime cineplex|imax|concert|entertainment|тоглоом|bar|pub|club|караоке|karaoke)/i,
   },
   {
     type: 'expense',
     preferredIds: ['cat_shopping'],
     keywords:
-      /(shoppy|amazon|ebay|zara|nike|adidas|store|дэлгүүр|худалдаа|mall|shangri|state department|их дэлгүүр|clothes|хувцас)/i,
+      /(shoppy|шоппи|amazon|ebay|aliexpress|temu|taobao|shein|zara|h&m|uniqlo|nike|adidas|store|дэлгүүр|худалдаа|mall|shangri|шангри|state department|их дэлгүүр|clothes|хувцас|shoes|гутал|electronics|электрон|storepay|pocket|lendmn|simple|monpay|socialpay|qpay|hipay|cosmetics|гоо сайхан)/i,
   },
 ];
 
-export function suggestCategoryId(
+export function normalizeMerchantKey(merchant: string): string {
+  return merchant
+    .toLowerCase()
+    .replace(/\b(pos|qpay|socialpay|monpay|atm|card|visa|mastercard|payment|purchase|төлбөр|гүйлгээ)\b/gi, ' ')
+    .replace(/\d{4,}/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function buildMerchantHistoryMap(
+  existingTransactions: Transaction[],
+  categories: Category[]
+): Map<string, string> {
+  const validCatMap = new Map(categories.map((c) => [c.id, c.type]));
+  // key: `${type}:${normalizedMerchant}` -> Map<categoryId, count>
+  const counts = new Map<string, Map<string, number>>();
+
+  for (const tx of existingTransactions) {
+    if (tx.type !== 'income' && tx.type !== 'expense') continue;
+    if (validCatMap.get(tx.categoryId) !== tx.type) continue;
+    const norm = normalizeMerchantKey(tx.merchant);
+    if (norm.length < 2) continue;
+    const key = `${tx.type}:${norm}`;
+    let catCounts = counts.get(key);
+    if (!catCounts) {
+      catCounts = new Map();
+      counts.set(key, catCounts);
+    }
+    catCounts.set(tx.categoryId, (catCounts.get(tx.categoryId) ?? 0) + 1);
+  }
+
+  const bestMap = new Map<string, string>();
+  for (const [key, catCounts] of counts.entries()) {
+    let bestCat = '';
+    let bestCount = 0;
+    for (const [catId, count] of catCounts.entries()) {
+      if (count > bestCount) {
+        bestCount = count;
+        bestCat = catId;
+      }
+    }
+    if (bestCat) bestMap.set(key, bestCat);
+  }
+  return bestMap;
+}
+
+export function suggestCategoryWithSource(
   merchant: string,
   notes: string,
   type: 'income' | 'expense',
   categories: Category[],
-  csvCategoryName?: string
-): string {
+  csvCategoryName?: string,
+  historyMap?: Map<string, string>
+): { categoryId: string; source: CategoryMatchSource } {
   const pool = categories.filter((c) => c.type === type);
   if (pool.length === 0) {
-    return type === 'income' ? 'cat_salary' : 'cat_food';
+    return {
+      categoryId: type === 'income' ? 'cat_salary' : 'cat_food',
+      source: 'fallback',
+    };
   }
 
+  // 1) Explicit Category column in CSV
   if (csvCategoryName?.trim()) {
     const normCsv = csvCategoryName.trim().toLowerCase();
     const direct = pool.find(
@@ -405,19 +933,68 @@ export function suggestCategoryId(
         c.name.trim().toLowerCase().includes(normCsv) ||
         normCsv.includes(c.name.trim().toLowerCase())
     );
-    if (direct) return direct.id;
+    if (direct) return { categoryId: direct.id, source: 'csv' };
   }
 
+  // 2) Learned from user's own past transactions
+  if (historyMap && historyMap.size > 0) {
+    const normMerchant = normalizeMerchantKey(merchant);
+    if (normMerchant.length >= 2) {
+      const exactKey = `${type}:${normMerchant}`;
+      const exactHit = historyMap.get(exactKey);
+      if (exactHit && pool.some((c) => c.id === exactHit)) {
+        return { categoryId: exactHit, source: 'history' };
+      }
+      // Substring match for longer merchant strings (e.g. "Nomin Supermarket Branch 4" -> "nomin supermarket")
+      for (const [key, catId] of historyMap.entries()) {
+        if (!key.startsWith(`${type}:`)) continue;
+        const pastNorm = key.slice(type.length + 1);
+        if (pastNorm.length >= 4 && (normMerchant.includes(pastNorm) || pastNorm.includes(normMerchant))) {
+          if (pool.some((c) => c.id === catId)) {
+            return { categoryId: catId, source: 'history' };
+          }
+        }
+      }
+    }
+  }
+
+  // 3) Keyword rules (Mongolian + International)
   const hay = `${merchant} ${notes}`.toLowerCase();
   for (const rule of KEYWORD_CATEGORY_RULES) {
     if (rule.type !== type) continue;
     if (rule.keywords.test(hay)) {
       const match = pool.find((c) => rule.preferredIds.includes(c.id));
-      if (match) return match.id;
+      if (match) return { categoryId: match.id, source: 'keyword' };
     }
   }
 
-  return pool[0].id;
+  // 4) Match custom user category names directly inside merchant/notes
+  const customDirect = pool.find((c) => {
+    const cname = c.name.trim().toLowerCase();
+    return cname.length >= 3 && hay.includes(cname);
+  });
+  if (customDirect) {
+    return { categoryId: customDirect.id, source: 'keyword' };
+  }
+
+  // 5) Sensible fallback: prefer user's "Other" / "General" / "Misc" / "Бусад" category if present
+  const otherFallback = pool.find((c) =>
+    /^(other|general|misc|miscellaneous|uncategorized|бусад|ерөнхий)$/i.test(c.name.trim())
+  );
+  return {
+    categoryId: otherFallback?.id ?? pool[0].id,
+    source: 'fallback',
+  };
+}
+
+export function suggestCategoryId(
+  merchant: string,
+  notes: string,
+  type: 'income' | 'expense',
+  categories: Category[],
+  csvCategoryName?: string
+): string {
+  return suggestCategoryWithSource(merchant, notes, type, categories, csvCategoryName).categoryId;
 }
 
 export function buildImportPreviewRows(params: {
@@ -450,6 +1027,8 @@ export function buildImportPreviewRows(params: {
     merchantLower: tx.merchant.trim().toLowerCase(),
   }));
 
+  const historyMap = buildMerchantHistoryMap(existingTransactions, categories);
+
   const activeExpenseSubs = subscriptions.filter(
     (s) => s.active && s.kind !== 'income' && s.group !== 'income'
   );
@@ -459,13 +1038,26 @@ export function buildImportPreviewRows(params: {
   const activeLoans = loans.filter((l) => l.remainingBalance > 0);
   const otherAccounts = accounts.filter((a) => !a.archived && a.id !== accountId);
 
-  return rows.map((row, idx) => {
+  const result: ParsedCsvImportRow[] = [];
+
+  for (let idx = 0; idx < rows.length; idx++) {
+    const row = rows[idx];
     const rawDate = row[mapping.dateCol] ?? '';
     const date = normalizeCsvDate(rawDate);
     const rawMerchant = (row[mapping.merchantCol] ?? '').trim();
     const rawNotes = mapping.notesCol >= 0 ? (row[mapping.notesCol] ?? '').trim() : '';
     const rawCategory = mapping.categoryCol >= 0 ? (row[mapping.categoryCol] ?? '').trim() : '';
     const rawType = mapping.typeCol >= 0 ? (row[mapping.typeCol] ?? '').trim().toLowerCase() : '';
+
+    // Skip footer/summary rows like "Нийт дүн", "Total", "Opening Balance", "Closing Balance" when there's no valid date
+    const firstNonEmpty = row.find((c) => c.trim().length > 0)?.trim() ?? '';
+    if (!date && (SUMMARY_ROW_RE.test(firstNonEmpty) || SUMMARY_ROW_RE.test(rawMerchant))) {
+      continue;
+    }
+    // Skip repeated header rows inside multi-page statements
+    if (!date && countHeaderMatches(row) >= 2) {
+      continue;
+    }
 
     let baseType: 'income' | 'expense' = 'expense';
     let resolvedAmount: number | null = null;
@@ -485,9 +1077,9 @@ export function buildImportPreviewRows(params: {
     if (resolvedAmount === null && mapping.amountCol >= 0) {
       const amtVal = parseCsvAmount(row[mapping.amountCol] ?? '');
       if (amtVal !== null && amtVal !== 0) {
-        if (/(income|credit|cr|deposit|орлого|\+)/i.test(rawType)) {
+        if (/(income|credit|кредит|\bcr\b|deposit|орлого|\+)/i.test(rawType)) {
           baseType = 'income';
-        } else if (/(expense|debit|dr|withdrawal|зарлага|-)/i.test(rawType)) {
+        } else if (/(expense|debit|дебит|\bdr\b|withdrawal|зарлага|-)/i.test(rawType)) {
           baseType = 'expense';
         } else {
           baseType = amtVal > 0 ? 'income' : 'expense';
@@ -497,7 +1089,15 @@ export function buildImportPreviewRows(params: {
     }
 
     if (!date) {
-      return {
+      const suggestion = suggestCategoryWithSource(
+        rawMerchant,
+        rawNotes,
+        baseType,
+        categories,
+        rawCategory,
+        historyMap
+      );
+      result.push({
         rowIndex: idx,
         rawDate,
         date: '',
@@ -505,15 +1105,25 @@ export function buildImportPreviewRows(params: {
         amount: resolvedAmount ?? 0,
         merchant: rawMerchant || 'Bank Entry',
         notes: rawNotes,
-        categoryId: suggestCategoryId(rawMerchant, rawNotes, baseType, categories, rawCategory),
+        categoryId: suggestion.categoryId,
+        categorySource: suggestion.source,
         isDuplicate: false,
         valid: false,
         error: 'Invalid date',
-      };
+      });
+      continue;
     }
 
     if (resolvedAmount === null || resolvedAmount <= 0 || !Number.isFinite(resolvedAmount)) {
-      return {
+      const suggestion = suggestCategoryWithSource(
+        rawMerchant,
+        rawNotes,
+        baseType,
+        categories,
+        rawCategory,
+        historyMap
+      );
+      result.push({
         rowIndex: idx,
         rawDate,
         date,
@@ -521,28 +1131,39 @@ export function buildImportPreviewRows(params: {
         amount: 0,
         merchant: rawMerchant || 'Bank Entry',
         notes: rawNotes,
-        categoryId: suggestCategoryId(rawMerchant, rawNotes, baseType, categories, rawCategory),
+        categoryId: suggestion.categoryId,
+        categorySource: suggestion.source,
         isDuplicate: false,
         valid: false,
         error: 'Invalid amount',
-      };
+      });
+      continue;
     }
 
-    const merchant = (rawMerchant || rawNotes || 'Bank Transaction').slice(0, 100);
+    const merchant = (rawMerchant || rawNotes || 'Bank Transaction').trim().slice(0, 100) || 'Bank Transaction';
     const merchantLower = merchant.toLowerCase();
     const hay = `${merchant} ${rawNotes}`.toLowerCase();
     const hayDigits = hay.replace(/\D/g, '');
     const roundedCents = Math.round(resolvedAmount * 100);
 
     let finalType: TransactionType = baseType;
-    let suggestedCategoryId = suggestCategoryId(merchant, rawNotes, baseType, categories, rawCategory);
+    const initialSuggestion = suggestCategoryWithSource(
+      merchant,
+      rawNotes,
+      baseType,
+      categories,
+      rawCategory,
+      historyMap
+    );
+    let suggestedCategoryId = initialSuggestion.categoryId;
+    let categorySource: CategoryMatchSource = initialSuggestion.source;
     let toAccountId = '';
     let matchedRecurringId = '';
     let matchedLoanId = '';
     let matchReason: ParsedCsvImportRow['matchReason'] = undefined;
 
     if (baseType === 'expense') {
-      // 1) Check internal transfer between own accounts (e.g., own account number suffix or explicit transfer to own account name)
+      // 1) Check internal transfer between own accounts
       const hasTransferHint = /(transfer|шилжүүл|өөрийн|internal|top.?up|deposit to|savings)/i.test(hay);
       const matchedDestAcc = otherAccounts.find((acc) => {
         const cleanDigits = (acc.accountNumber ?? '').replace(/\D/g, '');
@@ -557,6 +1178,7 @@ export function buildImportPreviewRows(params: {
         finalType = 'transfer';
         toAccountId = matchedDestAcc.id;
         suggestedCategoryId = 'transfer';
+        categorySource = 'recurring';
         matchReason = 'transfer';
       } else {
         // 2) Match active Loan
@@ -581,6 +1203,7 @@ export function buildImportPreviewRows(params: {
               categories.some((c) => c.id === matchedSub.categoryId && c.type === 'expense')
             ) {
               suggestedCategoryId = matchedSub.categoryId;
+              categorySource = 'recurring';
             }
           }
         }
@@ -598,6 +1221,7 @@ export function buildImportPreviewRows(params: {
           categories.some((c) => c.id === matchedIncomeSub.categoryId && c.type === 'income')
         ) {
           suggestedCategoryId = matchedIncomeSub.categoryId;
+          categorySource = 'recurring';
         }
       }
     }
@@ -613,7 +1237,7 @@ export function buildImportPreviewRows(params: {
               merchantLower.includes(sig.merchantLower.slice(0, 8)))))
     );
 
-    return {
+    result.push({
       rowIndex: idx,
       rawDate,
       date,
@@ -622,35 +1246,51 @@ export function buildImportPreviewRows(params: {
       merchant,
       notes: rawNotes.slice(0, 500),
       categoryId: suggestedCategoryId,
+      categorySource,
       toAccountId: toAccountId || undefined,
       matchedRecurringId: matchedRecurringId || undefined,
       matchedLoanId: matchedLoanId || undefined,
       matchReason,
       isDuplicate,
       valid: true,
-    };
-  });
+    });
+  }
+
+  return result;
 }
 
 export function previewRowsToTransactionInputs(
   rows: ParsedCsvImportRow[],
   accountId: string,
-  accountCurrency: CurrencyCode
+  accountCurrency: CurrencyCode,
+  fallbackExpenseCategoryId = 'cat_food',
+  fallbackIncomeCategoryId = 'cat_salary'
 ): TransactionInput[] {
   return rows
     .filter((r) => r.valid && r.amount > 0 && r.date)
-    .map((r) => ({
-      type: r.type,
-      amount: r.amount,
-      currency: accountCurrency,
-      categoryId: r.type === 'transfer' && r.toAccountId ? 'transfer' : r.categoryId,
-      accountId,
-      toAccountId: r.type === 'transfer' ? (r.toAccountId ?? '') : '',
-      recurringId:
-        r.type === 'expense' || r.type === 'income' ? r.matchedRecurringId : undefined,
-      loanId: r.type === 'expense' ? r.matchedLoanId : undefined,
-      date: r.date,
-      merchant: r.merchant,
-      notes: r.notes,
-    }));
+    .map((r) => {
+      const isInternalTransfer = r.type === 'transfer' && Boolean(r.toAccountId) && r.toAccountId !== accountId;
+      const safeNonTransferCat =
+        r.categoryId && r.categoryId !== 'transfer'
+          ? r.categoryId
+          : r.type === 'income'
+            ? fallbackIncomeCategoryId
+            : fallbackExpenseCategoryId;
+      const safeMerchant = r.merchant.trim().slice(0, 100) || 'Bank Transaction';
+
+      return {
+        type: r.type,
+        amount: r.amount,
+        currency: accountCurrency,
+        categoryId: isInternalTransfer ? 'transfer' : safeNonTransferCat,
+        accountId,
+        toAccountId: isInternalTransfer ? (r.toAccountId ?? '') : '',
+        recurringId:
+          r.type === 'expense' || r.type === 'income' ? r.matchedRecurringId : undefined,
+        loanId: r.type === 'expense' ? r.matchedLoanId : undefined,
+        date: r.date,
+        merchant: safeMerchant,
+        notes: r.notes.trim().slice(0, 500),
+      };
+    });
 }

@@ -51,6 +51,7 @@ import {
 } from './validation';
 import {
   buildImportPreviewRows,
+  decodeBankTextBuffer,
   detectColumnMapping,
   normalizeCsvDate,
   parseCSVText,
@@ -2243,6 +2244,116 @@ test('recurring business income subtype auto-deposits, credits account balance, 
     assert.equal(restored?.subtype, 'business');
   }
 });
+
+test('Bank CSV handles multi-line metadata banners, flexible dates/amounts, CP1251, history auto-categorization, and external transfer safety', () => {
+  // 1) Multi-line Mongolian bank statement with 8 metadata rows + footer summary
+  const bankCsv = [
+    'sep=;',
+    'ХААН БАНК ХУУЛГА',
+    'Дансны дугаар: 5000123456',
+    'Харилцагч: Б.Баасанхүү',
+    'Огноо: 2026.11.01 - 2026.11.30',
+    'Валют: MNT',
+    'Эхний үлдэгдэл: 1,500,000.00',
+    'Огноо;Гүйлгээний утга;Дебит;Кредит;Үлдэгдэл',
+    '2026.11.14 10:22:00;POS CU Mongolia Branch 12;12 500,50 MNT;;1 487 499,50',
+    '14 Nov 2026;Special Studio Coffee Shop;8,500-;;1,478,999.50',
+    '2026 оны 11 сарын 15;Цалингийн шилжүүлэг;;3,200,000 MNT;4,678,999.50',
+    'Нийт дүн;;21,000.50;3,200,000;4,678,999.50',
+  ].join('\n');
+
+  const parsed = parseCSVText(bankCsv);
+  assert.equal(parsed.delimiter, ';');
+  assert.equal(parsed.headers[0], 'Огноо');
+  assert.equal(parsed.headers.length, 5);
+
+  const mapping = detectColumnMapping(parsed.headers, parsed.rows);
+  assert.equal(mapping.dateCol, 0);
+  assert.equal(mapping.merchantCol, 1);
+  assert.equal(mapping.debitCol, 2);
+  assert.equal(mapping.creditCol, 3);
+  // Must NOT mistakenly pick Balance (Үлдэгдэл) as amountCol
+  assert.equal(mapping.amountCol, -1);
+
+  // Flexible dates & amounts
+  assert.equal(normalizeCsvDate('14 Nov 2026'), '2026-11-14');
+  assert.equal(normalizeCsvDate('2026 оны 11 сарын 15'), '2026-11-15');
+  assert.equal(normalizeCsvDate('20261114'), '2026-11-14');
+  assert.equal(normalizeCsvDate('46340'), '2026-11-14');
+  assert.equal(parseCsvAmount('12 500,50 MNT'), 12500.5);
+  assert.equal(parseCsvAmount('8,500-'), -8500);
+  assert.equal(parseCsvAmount('−500.25 USD'), -500.25);
+  assert.equal(parseCsvAmount('45,000 DR'), -45000);
+
+  // History-based auto-categorization (learns from existing transactions)
+  const historyTxs: Transaction[] = [
+    {
+      id: 'tx_hist_1',
+      uid: 'u1',
+      type: 'expense',
+      amount: 9000,
+      categoryId: 'cat_housing',
+      accountId: 'acc_1',
+      toAccountId: '',
+      date: '2026-10-10',
+      merchant: 'Special Studio Coffee Shop',
+      notes: '',
+    },
+  ];
+
+  const preview = buildImportPreviewRows({
+    rows: parsed.rows,
+    mapping,
+    accountId: 'acc_1',
+    accountCurrency: 'MNT',
+    categories: sampleCategories,
+    existingTransactions: historyTxs,
+  });
+
+  // Footer summary row ("Нийт дүн") must be automatically skipped -> 3 valid rows
+  assert.equal(preview.length, 3);
+  assert.equal(preview[0].valid, true);
+  assert.equal(preview[0].date, '2026-11-14');
+  assert.equal(preview[0].amount, 12500.5);
+  assert.equal(preview[0].categoryId, 'cat_food');
+  assert.equal(preview[0].categorySource, 'keyword');
+
+  // Row 2 learned from user's past transaction history!
+  assert.equal(preview[1].valid, true);
+  assert.equal(preview[1].date, '2026-11-14');
+  assert.equal(preview[1].amount, 8500);
+  assert.equal(preview[1].categoryId, 'cat_housing');
+  assert.equal(preview[1].categorySource, 'history');
+
+  assert.equal(preview[2].valid, true);
+  assert.equal(preview[2].type, 'income');
+  assert.equal(preview[2].amount, 3200000);
+  assert.equal(preview[2].categoryId, 'cat_salary');
+
+  // External transfer (transfer with empty toAccountId) must NEVER emit categoryId === 'transfer'
+  const extTransferInputs = previewRowsToTransactionInputs(
+    [
+      {
+        ...preview[0],
+        type: 'transfer',
+        toAccountId: undefined,
+        categoryId: 'transfer',
+      },
+    ],
+    'acc_1',
+    'MNT',
+    'cat_food',
+    'cat_salary'
+  );
+  assert.equal(extTransferInputs[0].type, 'transfer');
+  assert.equal(extTransferInputs[0].toAccountId, '');
+  assert.equal(extTransferInputs[0].categoryId, 'cat_food');
+
+  // CP1251 Cyrillic buffer decoding ("Огноо" in windows-1251: 0xCE 0xE3 0xED 0xEE 0xEE)
+  const cp1251Bytes = new Uint8Array([0xce, 0xe3, 0xed, 0xee, 0xee]);
+  assert.equal(decodeBankTextBuffer(cp1251Bytes.buffer), 'Огноо');
+});
+
 
 
 

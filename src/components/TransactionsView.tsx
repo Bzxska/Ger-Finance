@@ -1,4 +1,4 @@
-import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, DragEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -8,6 +8,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -32,8 +33,9 @@ import {
   ParsedCsvTable,
   buildImportPreviewRows,
   detectColumnMapping,
+  normalizeMerchantKey,
+  parseBankStatementFile,
   parseCSVText,
-  parseSpreadsheetBufferToTable,
   previewRowsToTransactionInputs,
 } from '../utils/csvImport';
 import { transactionsToCSV } from '../utils/export';
@@ -150,6 +152,10 @@ export function TransactionsView({
   });
   const [csvAccountId, setCsvAccountId] = useState('');
   const [csvSkipDuplicates, setCsvSkipDuplicates] = useState(true);
+  const [csvAutoApplySameMerchant, setCsvAutoApplySameMerchant] = useState(true);
+  const [csvBulkCategoryId, setCsvBulkCategoryId] = useState('');
+  const [csvUploadError, setCsvUploadError] = useState('');
+  const [csvDragActive, setCsvDragActive] = useState(false);
   const [csvRowOverrides, setCsvRowOverrides] = useState<Record<number, CsvRowOverride>>({});
   const [importingCsv, setImportingCsv] = useState(false);
   const csvFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -260,38 +266,59 @@ export function TransactionsView({
   const handleLoadCsvText = (raw: string) => {
     setUploadedTable(null);
     setUploadedFileName('');
+    setCsvUploadError('');
     setCsvRawText(raw);
     const table = parseCSVText(raw);
     if (table.headers.length > 0) {
-      setCsvMapping(detectColumnMapping(table.headers));
+      setCsvMapping(detectColumnMapping(table.headers, table.rows));
     }
     setCsvRowOverrides({});
+  };
+
+  const processBankFile = async (file: File) => {
+    setCsvUploadError('');
+    try {
+      const { table, rawTextPreview } = await parseBankStatementFile(file);
+      if (table.rows.length === 0) {
+        setUploadedTable(null);
+        setUploadedFileName(file.name);
+        setCsvRawText(rawTextPreview);
+        setCsvUploadError(t.csvParseEmptyError);
+        setCsvRowOverrides({});
+        return;
+      }
+      setUploadedTable(table);
+      setUploadedFileName(file.name);
+      setCsvRawText(rawTextPreview);
+      if (table.headers.length > 0) {
+        setCsvMapping(detectColumnMapping(table.headers, table.rows));
+      }
+      setCsvRowOverrides({});
+    } catch {
+      setUploadedTable(null);
+      setUploadedFileName(file.name);
+      setCsvUploadError(t.csvParseReadError);
+      onNotify?.('error', tAll.toasts.importFailed, t.csvParseReadError);
+    }
   };
 
   const handleCsvFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const lowerName = file.name.toLowerCase();
-      if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls')) {
-        const buffer = await file.arrayBuffer();
-        const table = parseSpreadsheetBufferToTable(buffer);
-        setUploadedTable(table);
-        setUploadedFileName(file.name);
-        setCsvRawText('');
-        if (table.headers.length > 0) {
-          setCsvMapping(detectColumnMapping(table.headers));
-        }
-        setCsvRowOverrides({});
-      } else {
-        const content = await file.text();
-        handleLoadCsvText(content);
-        setUploadedFileName(file.name);
-      }
-    } catch {
-      onNotify?.('error', tAll.toasts.genericError);
+      await processBankFile(file);
     } finally {
       e.target.value = '';
+    }
+  };
+
+  const handleCsvDrop = async (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setCsvDragActive(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      await processBankFile(file);
     }
   };
 
@@ -364,9 +391,57 @@ export function TransactionsView({
     });
   }, [basePreviewRows, csvRowOverrides, categories, csvSkipDuplicates, activeAccounts, resolvedCsvAccountId]);
 
+  const expenseCategories = useMemo(
+    () => categories.filter((c) => c.type === 'expense'),
+    [categories]
+  );
+  const incomeCategories = useMemo(
+    () => categories.filter((c) => c.type === 'income'),
+    [categories]
+  );
+
+  useEffect(() => {
+    if (!csvBulkCategoryId && expenseCategories.length > 0) {
+      const preferred =
+        expenseCategories.find((c) =>
+          /^(other|general|misc|shopping|бусад|ерөнхий)$/i.test(c.name.trim())
+        ) ?? expenseCategories[0];
+      setCsvBulkCategoryId(preferred.id);
+    }
+  }, [csvBulkCategoryId, expenseCategories]);
+
   const readyRows = useMemo(
     () => previewRows.filter((item) => item.included).map((item) => item.row),
     [previewRows]
+  );
+  const validPreviewItems = useMemo(
+    () => previewRows.filter((item) => item.row.valid),
+    [previewRows]
+  );
+  const allValidSelected = useMemo(
+    () => validPreviewItems.length > 0 && validPreviewItems.every((item) => item.included),
+    [validPreviewItems]
+  );
+  const autoCategorizedCount = useMemo(
+    () =>
+      previewRows.filter(
+        ({ row }) =>
+          row.valid &&
+          (Boolean(csvRowOverrides[row.rowIndex]?.categoryId) ||
+            (row.categorySource !== undefined && row.categorySource !== 'fallback'))
+      ).length,
+    [previewRows, csvRowOverrides]
+  );
+  const fallbackExpenseRows = useMemo(
+    () =>
+      previewRows.filter(
+        ({ row }) =>
+          row.valid &&
+          row.type === 'expense' &&
+          row.categorySource === 'fallback' &&
+          !csvRowOverrides[row.rowIndex]?.categoryId
+      ),
+    [previewRows, csvRowOverrides]
   );
   const dupesCount = useMemo(
     () => previewRows.filter((item) => item.row.valid && item.row.isDuplicate).length,
@@ -377,12 +452,70 @@ export function TransactionsView({
     [previewRows]
   );
 
+  const handleRowCategoryChange = (targetRow: ParsedCsvImportRow, nextCategoryId: string) => {
+    setCsvRowOverrides((prev) => {
+      const next: Record<number, CsvRowOverride> = {
+        ...prev,
+        [targetRow.rowIndex]: {
+          ...prev[targetRow.rowIndex],
+          categoryId: nextCategoryId,
+        },
+      };
+      if (csvAutoApplySameMerchant) {
+        const targetNorm = normalizeMerchantKey(targetRow.merchant);
+        if (targetNorm.length >= 2) {
+          for (const item of previewRows) {
+            const candidate = item.row;
+            if (!candidate.valid || candidate.rowIndex === targetRow.rowIndex) continue;
+            if (candidate.type !== targetRow.type) continue;
+            if (normalizeMerchantKey(candidate.merchant) === targetNorm) {
+              next[candidate.rowIndex] = {
+                ...next[candidate.rowIndex],
+                categoryId: nextCategoryId,
+              };
+            }
+          }
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleBulkAssignFallbackExpenses = () => {
+    if (!csvBulkCategoryId || fallbackExpenseRows.length === 0) return;
+    setCsvRowOverrides((prev) => {
+      const next = { ...prev };
+      for (const { row } of fallbackExpenseRows) {
+        next[row.rowIndex] = {
+          ...next[row.rowIndex],
+          categoryId: csvBulkCategoryId,
+        };
+      }
+      return next;
+    });
+  };
+
+  const handleToggleAllValidRows = (checked: boolean) => {
+    setCsvRowOverrides((prev) => {
+      const next = { ...prev };
+      for (const { row } of validPreviewItems) {
+        next[row.rowIndex] = {
+          ...next[row.rowIndex],
+          include: checked,
+        };
+      }
+      return next;
+    });
+  };
+
   const handleConfirmCsvImport = async () => {
     if (!onImportTransactionsBatch || !resolvedCsvAccountId || readyRows.length === 0) return;
     const inputs = previewRowsToTransactionInputs(
       readyRows,
       resolvedCsvAccountId,
-      resolvedCsvCurrency
+      resolvedCsvCurrency,
+      expenseCategories[0]?.id ?? 'cat_food',
+      incomeCategories[0]?.id ?? 'cat_salary'
     );
     if (inputs.length === 0) return;
 
@@ -428,6 +561,7 @@ export function TransactionsView({
       setCsvRawText('');
       setUploadedTable(null);
       setUploadedFileName('');
+      setCsvUploadError('');
       setCsvEndingBalanceRaw('');
       setCsvRowOverrides({});
     } finally {
@@ -1028,45 +1162,85 @@ export function TransactionsView({
             <div className="flex-1 overflow-y-auto p-6 space-y-5">
               {/* Upload / Paste + Target Account */}
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <div className="md:col-span-2 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="md:col-span-2 space-y-2.5">
+                  <input
+                    ref={csvFileInputRef}
+                    type="file"
+                    accept="text/csv,text/tab-separated-values,text/plain,application/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.csv,.tsv,.txt,.xlsx,.xls"
+                    onChange={handleCsvFileChange}
+                    className="hidden"
+                  />
+
+                  {/* Drag-and-drop Upload Zone */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => csvFileInputRef.current?.click()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        csvFileInputRef.current?.click();
+                      }
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (!csvDragActive) setCsvDragActive(true);
+                    }}
+                    onDragLeave={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setCsvDragActive(false);
+                    }}
+                    onDrop={(e) => void handleCsvDrop(e)}
+                    className={`flex items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3 transition-colors cursor-pointer ${
+                      csvDragActive
+                        ? 'border-[var(--ger-accent)] bg-[var(--ger-accent)]/10'
+                        : 'border-[var(--ger-border-strong)] bg-[var(--ger-recessed)]/75 hover:bg-[var(--ger-hover)]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--ger-surface)] text-[var(--ger-accent)]">
+                        <Upload className="h-4 w-4" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-medium text-[var(--ger-ink)]">
+                          {uploadedFileName && parsedCsv.rows.length > 0
+                            ? t.csvFileLoaded(uploadedFileName, parsedCsv.rows.length)
+                            : t.csvDropzoneHint}
+                        </p>
+                        <p className="text-[11px] text-[var(--ger-muted)]">
+                          .csv, .tsv, .xlsx, .xls, .txt
+                        </p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ger-ink-secondary)]">
+                      {t.csvUploadFileBtn}
+                    </span>
+                  </div>
+
+                  {csvUploadError ? (
+                    <div className="rounded-xl bg-[var(--ger-negative)]/10 px-3.5 py-2.5 text-xs text-[var(--ger-negative)]">
+                      {csvUploadError}
+                    </div>
+                  ) : null}
+
+                  <div className="space-y-1">
                     <label
                       htmlFor="csv-paste-input"
-                      className="text-xs font-medium text-[var(--ger-ink-secondary)]"
+                      className="block text-[11px] font-medium text-[var(--ger-muted)]"
                     >
                       {t.csvPasteLabel}
                     </label>
-                    <input
-                      ref={csvFileInputRef}
-                      type="file"
-                      accept=".csv,.tsv,.txt,.xlsx,.xls"
-                      onChange={handleCsvFileChange}
-                      className="hidden"
+                    <textarea
+                      id="csv-paste-input"
+                      rows={3}
+                      value={csvRawText}
+                      onChange={(e) => handleLoadCsvText(e.target.value)}
+                      placeholder={t.csvPastePlaceholder}
+                      className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-xs text-[var(--ger-ink)] font-mono placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
                     />
-                    <div className="flex items-center gap-2">
-                      {uploadedFileName ? (
-                        <span className="truncate max-w-[160px] text-[11px] font-medium text-[var(--ger-accent)]">
-                          {uploadedFileName}
-                        </span>
-                      ) : null}
-                      <button
-                        type="button"
-                        onClick={() => csvFileInputRef.current?.click()}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors cursor-pointer"
-                      >
-                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{t.csvUploadFileBtn}</span>
-                      </button>
-                    </div>
                   </div>
-                  <textarea
-                    id="csv-paste-input"
-                    rows={4}
-                    value={csvRawText}
-                    onChange={(e) => handleLoadCsvText(e.target.value)}
-                    placeholder={t.csvPastePlaceholder}
-                    className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-xs text-[var(--ger-ink)] font-mono placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
-                  />
                 </div>
 
                 <div className="space-y-3">
@@ -1127,7 +1301,7 @@ export function TransactionsView({
 
               {/* Column Mapping */}
               {parsedCsv.headers.length > 0 && (
-                <div className="grid grid-cols-2 gap-3 rounded-xl bg-[var(--ger-recessed)]/75 p-3.5 sm:grid-cols-4 lg:grid-cols-7">
+                <div className="grid grid-cols-2 gap-3 rounded-xl bg-[var(--ger-recessed)]/75 p-3.5 sm:grid-cols-4 lg:grid-cols-8">
                   {(
                     [
                       { key: 'dateCol', label: t.csvMapDate, allowNone: false },
@@ -1136,6 +1310,7 @@ export function TransactionsView({
                       { key: 'debitCol', label: t.csvMapDebit, allowNone: true },
                       { key: 'creditCol', label: t.csvMapCredit, allowNone: true },
                       { key: 'typeCol', label: t.csvMapType, allowNone: true },
+                      { key: 'categoryCol', label: t.csvMapCategory, allowNone: true },
                       { key: 'notesCol', label: t.csvMapNotes, allowNone: true },
                     ] as const
                   ).map((field) => (
@@ -1167,18 +1342,79 @@ export function TransactionsView({
 
               {/* Preview Table */}
               {previewRows.length > 0 && (
-                <div className="space-y-2">
+                <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-medium text-[var(--ger-ink-secondary)]">
-                      {t.csvPreviewSummary(readyRows.length, dupesCount, invalidCount)}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-3 text-xs">
+                      <span className="font-medium text-[var(--ger-ink-secondary)]">
+                        {t.csvPreviewSummary(readyRows.length, dupesCount, invalidCount)}
+                      </span>
+                      {validPreviewItems.length > 0 ? (
+                        <span className="inline-flex items-center gap-1 font-medium text-[var(--ger-positive)]">
+                          <Sparkles className="h-3 w-3" aria-hidden="true" />
+                          <span>
+                            {t.csvAutoCategorizedSummary(
+                              autoCategorizedCount,
+                              validPreviewItems.length
+                            )}
+                          </span>
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--ger-muted)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={csvAutoApplySameMerchant}
+                        onChange={(e) => setCsvAutoApplySameMerchant(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-[var(--ger-border)] accent-[var(--ger-accent)]"
+                      />
+                      <span>{t.csvAutoApplySameMerchant}</span>
+                    </label>
                   </div>
+
+                  {/* Quick 1-Click Bulk Assign for Unmatched Expenses */}
+                  {fallbackExpenseRows.length > 0 && expenseCategories.length > 0 ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--ger-recessed)]/75 px-3.5 py-2.5 text-xs">
+                      <span className="text-[var(--ger-ink-secondary)]">
+                        {t.csvBulkAssignLabel}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={csvBulkCategoryId}
+                          onChange={(e) => setCsvBulkCategoryId(e.target.value)}
+                          className="h-8 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)] px-2.5 text-xs text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+                        >
+                          {expenseCategories.map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {localizeCategoryName(cat, language)}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={handleBulkAssignFallbackExpenses}
+                          className="inline-flex h-8 items-center rounded-lg bg-[var(--ger-btn-bg)] px-3 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
+                        >
+                          {t.csvBulkAssignBtn(fallbackExpenseRows.length)}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
 
                   <div className="max-h-72 overflow-auto rounded-xl border border-[var(--ger-border)]">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead className="sticky top-0 bg-[var(--ger-recessed)] border-b border-[var(--ger-border)] text-[var(--ger-muted)]">
                         <tr>
-                          <th className="py-2 pl-3 pr-2 w-8"></th>
+                          <th className="py-2 pl-3 pr-2 w-8">
+                            <input
+                              type="checkbox"
+                              checked={allValidSelected}
+                              disabled={validPreviewItems.length === 0}
+                              onChange={(e) => handleToggleAllValidRows(e.target.checked)}
+                              aria-label="Toggle all valid rows"
+                              className="h-3.5 w-3.5 rounded border-[var(--ger-border)] accent-[var(--ger-accent)]"
+                            />
+                          </th>
                           <th className="py-2 px-2">{t.colDate}</th>
                           <th className="py-2 px-2">{tAll.txModal.typeLabel}</th>
                           <th className="py-2 px-2">{t.colMerchantNotes}</th>
@@ -1194,6 +1430,11 @@ export function TransactionsView({
                           const destOptions = activeAccounts.filter(
                             (a) => a.id !== resolvedCsvAccountId
                           );
+                          const isManuallyEdited = Boolean(csvRowOverrides[row.rowIndex]?.categoryId);
+                          const isAutoMatched =
+                            !isManuallyEdited &&
+                            row.categorySource !== undefined &&
+                            row.categorySource !== 'fallback';
                           return (
                             <tr
                               key={row.rowIndex}
@@ -1282,49 +1523,82 @@ export function TransactionsView({
                               </td>
                               <td className="py-2 px-2">
                                 {row.type === 'transfer' ? (
-                                  <select
-                                    disabled={!row.valid}
-                                    value={row.toAccountId ?? ''}
-                                    aria-label={tAll.txModal.toAccount}
-                                    onChange={(e) =>
-                                      setCsvRowOverrides((prev) => ({
-                                        ...prev,
-                                        [row.rowIndex]: {
-                                          ...prev[row.rowIndex],
-                                          toAccountId: e.target.value,
-                                        },
-                                      }))
-                                    }
-                                    className="max-w-[150px] rounded border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-1.5 py-1 text-[11px] text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
-                                  >
-                                    {destOptions.map((acc) => (
-                                      <option key={acc.id} value={acc.id}>
-                                        {acc.name}
-                                      </option>
-                                    ))}
-                                    <option value="">{t.externalRecipient}</option>
-                                  </select>
+                                  <div className="flex flex-col gap-1">
+                                    <select
+                                      disabled={!row.valid}
+                                      value={row.toAccountId ?? ''}
+                                      aria-label={tAll.txModal.toAccount}
+                                      onChange={(e) =>
+                                        setCsvRowOverrides((prev) => ({
+                                          ...prev,
+                                          [row.rowIndex]: {
+                                            ...prev[row.rowIndex],
+                                            toAccountId: e.target.value,
+                                          },
+                                        }))
+                                      }
+                                      className="max-w-[150px] rounded border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-1.5 py-1 text-[11px] text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+                                    >
+                                      {destOptions.map((acc) => (
+                                        <option key={acc.id} value={acc.id}>
+                                          {acc.name}
+                                        </option>
+                                      ))}
+                                      <option value="">{t.externalRecipient}</option>
+                                    </select>
+                                    {!row.toAccountId && catsForType.length > 0 ? (
+                                      <select
+                                        disabled={!row.valid}
+                                        value={
+                                          catsForType.some((c) => c.id === row.categoryId)
+                                            ? row.categoryId
+                                            : catsForType[0].id
+                                        }
+                                        onChange={(e) =>
+                                          handleRowCategoryChange(row, e.target.value)
+                                        }
+                                        className="max-w-[150px] rounded border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-1.5 py-0.5 text-[10px] text-[var(--ger-muted)] focus:border-[var(--ger-accent)] focus:outline-none"
+                                      >
+                                        {catsForType.map((cat) => (
+                                          <option key={cat.id} value={cat.id}>
+                                            {localizeCategoryName(cat, language)}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    ) : null}
+                                  </div>
                                 ) : (
-                                  <select
-                                    disabled={!row.valid}
-                                    value={row.categoryId}
-                                    onChange={(e) =>
-                                      setCsvRowOverrides((prev) => ({
-                                        ...prev,
-                                        [row.rowIndex]: {
-                                          ...prev[row.rowIndex],
-                                          categoryId: e.target.value,
-                                        },
-                                      }))
-                                    }
-                                    className="max-w-[140px] rounded border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-1.5 py-1 text-[11px] text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
-                                  >
-                                    {catsForType.map((cat) => (
-                                      <option key={cat.id} value={cat.id}>
-                                        {localizeCategoryName(cat, language)}
-                                      </option>
-                                    ))}
-                                  </select>
+                                  <div className="flex items-center gap-1.5">
+                                    <select
+                                      disabled={!row.valid}
+                                      value={row.categoryId}
+                                      onChange={(e) => handleRowCategoryChange(row, e.target.value)}
+                                      className="max-w-[140px] rounded border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-1.5 py-1 text-[11px] text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+                                    >
+                                      {catsForType.map((cat) => (
+                                        <option key={cat.id} value={cat.id}>
+                                          {localizeCategoryName(cat, language)}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    {row.valid ? (
+                                      <span
+                                        className={`text-[10px] font-medium whitespace-nowrap ${
+                                          isAutoMatched
+                                            ? 'text-[var(--ger-positive)]'
+                                            : isManuallyEdited
+                                              ? 'text-[var(--ger-muted)]'
+                                              : 'text-[var(--ger-warning)]'
+                                        }`}
+                                      >
+                                        {isAutoMatched
+                                          ? t.csvAutoBadge
+                                          : !isManuallyEdited
+                                            ? t.csvReviewBadge
+                                            : ''}
+                                      </span>
+                                    ) : null}
+                                  </div>
                                 )}
                               </td>
                               <td

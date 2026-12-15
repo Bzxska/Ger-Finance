@@ -254,7 +254,18 @@ export interface Translations {
     csvMapCredit: string;
     csvMapType: string;
     csvMapNotes: string;
+    csvMapCategory: string;
     csvNoneColumn: string;
+    csvDropzoneHint: string;
+    csvFileLoaded: (fileName: string, rowCount: number) => string;
+    csvParseEmptyError: string;
+    csvParseReadError: string;
+    csvAutoCategorizedSummary: (matched: number, total: number) => string;
+    csvAutoApplySameMerchant: string;
+    csvBulkAssignLabel: string;
+    csvBulkAssignBtn: (count: number) => string;
+    csvAutoBadge: string;
+    csvReviewBadge: string;
     csvSkipDuplicates: string;
     csvDuplicateBadge: string;
     csvInvalidBadge: string;
@@ -1057,7 +1068,18 @@ export const EN_DICT: Translations = {
     csvMapCredit: 'Credit / Inflow',
     csvMapType: 'Type Column',
     csvMapNotes: 'Notes Column',
+    csvMapCategory: 'Category Column',
     csvNoneColumn: 'Not used',
+    csvDropzoneHint: 'Drop your bank CSV / Excel file here, or click to browse',
+    csvFileLoaded: (fileName, rowCount) => `Loaded ${fileName} · ${rowCount} rows detected`,
+    csvParseEmptyError: 'Could not find any transaction rows in this file. Check that the file is a bank statement (.csv, .tsv, .xlsx, .xls) or paste the rows below.',
+    csvParseReadError: 'Could not read this file format. Try exporting as CSV or Excel (.xlsx) from your bank.',
+    csvAutoCategorizedSummary: (matched, total) => `${matched} of ${total} auto-categorized`,
+    csvAutoApplySameMerchant: 'Apply category changes to matching merchants',
+    csvBulkAssignLabel: 'Set remaining unmatched expenses to:',
+    csvBulkAssignBtn: (count) => `Apply to ${count}`,
+    csvAutoBadge: 'Auto',
+    csvReviewBadge: 'Review',
     csvSkipDuplicates: 'Skip possible duplicates',
     csvDuplicateBadge: 'Duplicate',
     csvInvalidBadge: 'Invalid',
@@ -1881,7 +1903,18 @@ export const MN_DICT: Translations = {
     csvMapCredit: 'Орлого (Credit)',
     csvMapType: 'Төрлийн багана',
     csvMapNotes: 'Тэмдэглэлийн багана',
+    csvMapCategory: 'Ангиллын багана',
     csvNoneColumn: 'Ашиглахгүй',
+    csvDropzoneHint: 'Банкны CSV / Excel файлаа энд чирж тавих эсвэл дарж сонгоно уу',
+    csvFileLoaded: (fileName, rowCount) => `${fileName} уншлаа · ${rowCount} мөр олдлоо`,
+    csvParseEmptyError: 'Энэ файлаас гүйлгээний мөр олдсонгүй. Банкны хуулга (.csv, .tsv, .xlsx, .xls) мөн эсэхийг шалгах эсвэл доор хуулж тавина уу.',
+    csvParseReadError: 'Файлыг уншиж чадсангүй. Банкнаас CSV эсвэл Excel (.xlsx) хэлбэрээр татаж оруулна уу.',
+    csvAutoCategorizedSummary: (matched, total) => `${total}-аас ${matched} автоматаар ангилагдлаа`,
+    csvAutoApplySameMerchant: 'Ижил нэртэй гүйлгээнүүдийн ангиллыг хамт шинэчлэх',
+    csvBulkAssignLabel: 'Танигдаагүй зардлуудыг бөөнөөр ангилах:',
+    csvBulkAssignBtn: (count) => `${count} мөрөнд хэрэглэх`,
+    csvAutoBadge: 'Авто',
+    csvReviewBadge: 'Шалгах',
     csvSkipDuplicates: 'Давхардсан байж болзошгүй гүйлгээг алгасах',
     csvDuplicateBadge: 'Давхардсан',
     csvInvalidBadge: 'Буруу',

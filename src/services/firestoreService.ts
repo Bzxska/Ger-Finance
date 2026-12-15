@@ -1612,20 +1612,30 @@ export async function importTransactionsBatchAtomic(
           const txId = generateSafeId('tx');
           const resolvedCur: CurrencyCode =
             inp.currency ?? accountCurrencyMap[inp.accountId] ?? profileCur;
+          const isInternalTransfer =
+            inp.type === 'transfer' && Boolean(inp.toAccountId) && inp.toAccountId !== inp.accountId;
+          const safeCategoryId = isInternalTransfer
+            ? 'transfer'
+            : inp.categoryId && inp.categoryId !== 'transfer'
+              ? inp.categoryId
+              : inp.type === 'income'
+                ? 'cat_salary'
+                : 'cat_food';
+          const safeMerchant = inp.merchant.trim().slice(0, 100) || 'Bank Transaction';
           trx.set(doc(db, 'users', uid, 'transactions', txId), {
             uid,
             type: inp.type,
             amount: Math.round(inp.amount * 10000) / 10000,
             currency: resolvedCur,
-            categoryId: inp.type === 'transfer' ? (inp.categoryId || 'transfer') : inp.categoryId,
+            categoryId: safeCategoryId,
             accountId: inp.accountId,
-            toAccountId: inp.type === 'transfer' ? inp.toAccountId : '',
+            toAccountId: isInternalTransfer ? inp.toAccountId : '',
             recurringId: inp.recurringId ?? '',
             loanId: inp.type === 'expense' ? (inp.loanId ?? '') : '',
             goalId: inp.goalId ?? '',
             businessEntryId: inp.businessEntryId ?? '',
             date: inp.date,
-            merchant: inp.merchant.trim().slice(0, 100),
+            merchant: safeMerchant,
             notes: inp.notes.trim().slice(0, 500),
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
