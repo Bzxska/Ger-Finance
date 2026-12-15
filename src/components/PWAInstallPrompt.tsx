@@ -26,7 +26,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       <button
         type="button"
         onClick={() => void install()}
-        className={`flex items-center justify-center gap-2 rounded-lg border border-[var(--ger-accent)]/40 bg-[var(--ger-accent)]/12 text-xs font-semibold text-[var(--ger-accent)] hover:bg-[var(--ger-accent)]/20 transition-colors cursor-pointer ${
+        className={`flex items-center justify-center gap-2 rounded-xl border border-[var(--ger-border-strong)] bg-[var(--ger-segment-active)] text-xs font-semibold text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors cursor-pointer ${
           compact ? 'px-2.5 py-1.5' : 'w-full px-3 py-2'
         }`}
       >
@@ -42,7 +42,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className={`flex items-center justify-center gap-2 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors cursor-pointer ${
+          className={`flex items-center justify-center gap-2 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors cursor-pointer ${
             compact ? 'px-2.5 py-1.5' : 'w-full px-3 py-2'
           }`}
         >
@@ -52,21 +52,21 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
         {showIOSGuide && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
             style={{ backgroundColor: 'var(--ger-overlay)' }}
             role="dialog"
             aria-modal="true"
           >
-            <div className="w-full max-w-sm rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 shadow-xl">
+            <div className="w-full max-w-sm rounded-2xl border border-[var(--ger-border-strong)] bg-[var(--ger-surface)] p-5 shadow-2xl">
               <div className="flex items-center justify-between border-b border-[var(--ger-border)] pb-3">
-                <h3 className="text-base font-semibold text-[var(--ger-ink)]">
+                <h3 className="font-display text-base font-semibold text-[var(--ger-ink)]">
                   {t.iosGuideTitle}
                 </h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
                   aria-label={t.closeBtn}
-                  className="rounded-lg p-1 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
+                  className="rounded-xl p-1 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -77,7 +77,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-4 w-full rounded-lg bg-[var(--ger-btn-bg)] py-2 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
+                className="mt-4 w-full rounded-xl bg-[var(--ger-btn-bg)] py-2.5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
               >
                 {t.closeBtn}
               </button>

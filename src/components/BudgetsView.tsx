@@ -178,26 +178,18 @@ export function BudgetsView({
       {/* Header Row */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--ger-ink)]">
+          <h1 className="font-display text-2xl sm:text-[26px] font-semibold tracking-[-0.025em] text-[var(--ger-ink)]">
             {isMn ? 'Ухаалаг зарцуулалтын дүн шинжилгээ' : 'Smart Spending Insights & Trends'}
           </h1>
-          <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-[var(--ger-muted)]">
-            <span>{isMn ? 'Таны санхүүгийн зардлын нарийвчилсан задаргаа' : 'Detailed breakdown of your spending habits & patterns'}</span>
-            {periodDaysBadge ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-medium text-[var(--ger-ink-secondary)] font-num tabular-nums">
-                  {periodDaysBadge}
-                </span>
-              </>
-            ) : null}
+          <p className="mt-1 text-sm text-[var(--ger-muted)]">
+            {isMn ? 'Таны санхүүгийн зардлын нарийвчилсан задаргаа' : 'Detailed breakdown of your spending habits & patterns'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div
             role="group"
-            className="inline-flex rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
+            className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
           >
             {(
               [
@@ -210,7 +202,7 @@ export function BudgetsView({
                 type="button"
                 onClick={() => onChangePeriodMode(opt.id)}
                 aria-pressed={periodMode === opt.id}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`h-7 rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   periodMode === opt.id
                     ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                     : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -221,15 +213,15 @@ export function BudgetsView({
             ))}
           </div>
 
-          <div className="inline-flex items-center rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)]">
+          <div className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)]">
             <button
               type="button"
               onClick={() => handleStepPeriod(-1)}
-              className="p-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-l-lg transition-colors"
+              className="h-full px-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-l-xl transition-colors cursor-pointer"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
-            <div className="px-3 py-1 text-center min-w-[152px] whitespace-nowrap font-num tabular-nums">
+            <div className="px-3 text-center min-w-[148px] whitespace-nowrap font-num tabular-nums leading-tight">
               <div className="text-xs font-medium text-[var(--ger-ink)]">{periodLabel}</div>
               {periodDaysBadge ? (
                 <div className="text-[10px] text-[var(--ger-muted)]">{periodDaysBadge}</div>
@@ -238,7 +230,7 @@ export function BudgetsView({
             <button
               type="button"
               onClick={() => handleStepPeriod(1)}
-              className="p-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-r-lg transition-colors"
+              className="h-full px-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-r-xl transition-colors cursor-pointer"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -248,7 +240,7 @@ export function BudgetsView({
 
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <div className="flex items-center justify-between text-xs text-[var(--ger-muted)]">
             <span>{isMn ? 'Нийт зарцуулсан' : 'Total Spent'}</span>
             <PieChart className="h-4 w-4 text-[var(--ger-accent)]" />
@@ -261,7 +253,7 @@ export function BudgetsView({
           </div>
         </div>
 
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <div className="flex items-center justify-between text-xs text-[var(--ger-muted)]">
             <span>{isMn ? 'Өдрийн дундаж зардал' : 'Average Daily Spend'}</span>
             <Activity className="h-4 w-4 text-[var(--ger-positive)]" />
@@ -274,7 +266,7 @@ export function BudgetsView({
           </div>
         </div>
 
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <div className="flex items-center justify-between text-xs text-[var(--ger-muted)]">
             <span>{isMn ? 'Тогтмол / Хувьсах харьцаа' : 'Fixed vs Discretionary'}</span>
             <TrendingUp className="h-4 w-4 text-[var(--ger-ink-secondary)]" />
@@ -316,10 +308,10 @@ export function BudgetsView({
       </div>
 
       {/* Tab Content */}
-      <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-6">
+      <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-6">
         {insightTab === 'categories' && (
           <div className="space-y-4">
-            <h3 className="text-sm font-semibold text-[var(--ger-ink)]">
+            <h3 className="font-display text-sm font-semibold text-[var(--ger-ink)]">
               {isMn ? 'Зардлын ангиллууд' : 'Spending by Category'}
             </h3>
             {categoryBreakdown.length === 0 ? (
@@ -375,7 +367,7 @@ export function BudgetsView({
 
         {insightTab === 'merchants' && (
           <div className="space-y-4">
-            <h3 className="text-sm font-semibold text-[var(--ger-ink)]">
+            <h3 className="font-display text-sm font-semibold text-[var(--ger-ink)]">
               {isMn ? 'Хамгийн их зарцуулсан газрууд / түншүүд' : 'Top Merchants & Payees'}
             </h3>
             {merchants.length === 0 ? (
@@ -421,23 +413,23 @@ export function BudgetsView({
 
         {insightTab === 'weekdays' && (
           <div className="space-y-5">
-            <h3 className="text-sm font-semibold text-[var(--ger-ink)]">
+            <h3 className="font-display text-sm font-semibold text-[var(--ger-ink)]">
               {isMn ? 'Гараг өдрөөрх зарцуулалтын хуваарь' : 'Spending Pattern by Weekday'}
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-7 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-7 gap-3">
               {weekdayNames.map((dayName, idx) => {
                 const amt = weekdayTotals[idx];
                 const pct = Math.round((amt / maxWeekdayTotal) * 100);
                 return (
                   <div
                     key={dayName}
-                    className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)]/50 p-4 flex flex-col justify-between space-y-3 text-center"
+                    className="rounded-xl bg-[var(--ger-recessed)]/60 p-4 flex flex-col justify-between space-y-3 text-center"
                   >
                     <div className="text-xs font-medium text-[var(--ger-muted)]">{dayName}</div>
-                    <div className="flex h-28 items-end justify-center">
+                    <div className="mx-auto flex h-28 w-8 items-end justify-center rounded-lg bg-[var(--ger-track)] overflow-hidden p-0.5">
                       <div
-                        className="w-8 rounded-t-lg bg-[var(--ger-accent)] transition-all duration-300"
-                        style={{ height: `${Math.max(8, pct)}%` }}
+                        className="w-full rounded-md bg-[var(--ger-accent)] transition-all duration-300"
+                        style={{ height: `${amt > 0 ? Math.max(8, pct) : 0}%` }}
                         title={`${formatCurrency(amt, currency)}`}
                       />
                     </div>

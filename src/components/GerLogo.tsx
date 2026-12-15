@@ -30,9 +30,9 @@ export function GerLogo({
           width="34"
           height="34"
           rx="9"
-          fill="var(--ger-surface)"
-          stroke="var(--ger-border)"
-          strokeWidth="1.5"
+          fill="var(--ger-recessed)"
+          stroke="var(--ger-border-strong)"
+          strokeWidth="1.25"
         />
         {/* Ger crown (Toono) & pitched roof */}
         <path

@@ -339,12 +339,12 @@ export function DashboardView({
       {/* Header Row */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--ger-ink)]">
+          <h1 className="font-display text-2xl sm:text-[26px] font-semibold tracking-[-0.025em] text-[var(--ger-ink)]">
             {t.title}
           </h1>
           <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-[var(--ger-muted)]">
             <span>{t.subtitle(activeAccountsCount)}</span>
-            {periodDaysBadge ? (
+            {dashboardPeriod === 'all' && periodDaysBadge ? (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="font-medium text-[var(--ger-ink-secondary)] font-num tabular-nums">
@@ -361,12 +361,12 @@ export function DashboardView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           {/* Synchronized Weekly / Monthly / Yearly / All Time Toggle */}
           <div
             role="group"
             aria-label={tAll.transactions.periodFilterLabel}
-            className="inline-flex rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
+            className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
           >
             {(
               [
@@ -381,7 +381,7 @@ export function DashboardView({
                 type="button"
                 onClick={() => handleSelectDashboardPeriod(opt.id)}
                 aria-pressed={dashboardPeriod === opt.id}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`h-7 rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   dashboardPeriod === opt.id
                     ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                     : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -393,16 +393,16 @@ export function DashboardView({
           </div>
 
           {dashboardPeriod !== 'all' ? (
-            <div className="inline-flex items-center rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)]">
+            <div className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)]">
               <button
                 type="button"
                 onClick={() => handleStepPeriod(-1)}
                 aria-label={prevAriaLabel}
-                className="p-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-l-lg transition-colors"
+                className="h-full px-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-l-xl transition-colors cursor-pointer"
               >
                 <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               </button>
-              <div className="px-3 py-1 text-center min-w-[152px] whitespace-nowrap font-num tabular-nums">
+              <div className="px-3 text-center min-w-[148px] whitespace-nowrap font-num tabular-nums leading-tight">
                 <div className="text-xs font-medium text-[var(--ger-ink)]">{periodLabel}</div>
                 {periodDaysBadge ? (
                   <div className="text-[10px] text-[var(--ger-muted)]">{periodDaysBadge}</div>
@@ -412,7 +412,7 @@ export function DashboardView({
                 type="button"
                 onClick={() => handleStepPeriod(1)}
                 aria-label={nextAriaLabel}
-                className="p-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-r-lg transition-colors"
+                className="h-full px-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-r-xl transition-colors cursor-pointer"
               >
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -422,7 +422,7 @@ export function DashboardView({
           <button
             type="button"
             onClick={onQuickAdd}
-            className="inline-flex items-center gap-2 rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2.5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--ger-btn-bg)] px-4 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{tAll.nav.quickAdd}</span>
@@ -432,7 +432,7 @@ export function DashboardView({
 
       {/* KPI Summary Grid */}
       <section aria-label={t.title} className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <p className="text-xs font-medium text-[var(--ger-muted)]">{t.netWorth}</p>
           <p
             className={`mt-2 text-2xl font-semibold font-num tabular-nums tracking-tight ${
@@ -451,7 +451,7 @@ export function DashboardView({
           </p>
         </div>
 
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <p className="text-xs font-medium text-[var(--ger-muted)]">
             {incomeCardTitle}
           </p>
@@ -467,7 +467,7 @@ export function DashboardView({
           </div>
         </div>
 
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <p className="text-xs font-medium text-[var(--ger-muted)]">
             {expensesCardTitle}
           </p>
@@ -484,7 +484,7 @@ export function DashboardView({
           </div>
         </div>
 
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <p className="text-xs font-medium text-[var(--ger-muted)]">
             {netCashFlowCardTitle}
           </p>
@@ -511,13 +511,13 @@ export function DashboardView({
       {upcomingRenewals.length > 0 ? (
         <section
           aria-label={t.upcomingRenewals}
-          className="rounded-xl border border-[var(--ger-warning)]/40 bg-[var(--ger-surface)]"
+          className="rounded-2xl border border-[var(--ger-border-strong)] bg-[var(--ger-surface)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ger-border)] px-5 py-4 sm:px-6">
             <div className="flex items-center gap-3">
               <BellRing className="h-4 w-4 text-[var(--ger-warning)] shrink-0" aria-hidden="true" />
               <div>
-                <h2 className="text-sm font-semibold text-[var(--ger-ink)]">
+                <h2 className="font-display text-sm font-semibold text-[var(--ger-ink)]">
                   {t.upcomingRenewals}
                 </h2>
                 <p className="mt-0.5 text-xs text-[var(--ger-muted)]">
@@ -618,7 +618,7 @@ export function DashboardView({
                     <button
                       type="button"
                       onClick={() => onRecordSubscriptionPayment(st.subscription)}
-                      className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-1.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:border-[var(--ger-accent)]/50 transition-colors whitespace-nowrap shrink-0"
+                      className="h-8 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:border-[var(--ger-border-strong)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       {isIncome ? tAll.subscriptions.logIncomeAction : t.recordPayment}
                     </button>
@@ -657,10 +657,10 @@ export function DashboardView({
 
       {/* Cost Structure (Fixed vs. Discretionary) + Goals & Debt Snapshot */}
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-7 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6">
+        <div className="lg:col-span-7 rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
-              <h2 className="text-base font-semibold text-[var(--ger-ink)]">
+              <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
                 {t.fixedVsDiscretionary}
               </h2>
               <p className="mt-0.5 text-xs text-[var(--ger-muted)]">
@@ -737,12 +737,12 @@ export function DashboardView({
           )}
         </div>
 
-        <div className="lg:col-span-5 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 flex flex-col justify-between">
+        <div className="lg:col-span-5 rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Target className="h-4 w-4 text-[var(--ger-accent)] shrink-0" aria-hidden="true" />
-                <h2 className="text-base font-semibold text-[var(--ger-ink)]">
+                <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
                   {t.savingsAndDebtTitle}
                 </h2>
               </div>
@@ -830,16 +830,16 @@ export function DashboardView({
       </section>
 
       {/* Recent Transactions */}
-      <section className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)]">
+      <section className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)]">
         <div className="flex items-center justify-between border-b border-[var(--ger-border)] px-5 py-4 sm:px-6">
           <div>
-            <h2 className="text-base font-semibold text-[var(--ger-ink)]">{t.recentTransactions}</h2>
+            <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">{t.recentTransactions}</h2>
             <p className="mt-0.5 text-xs text-[var(--ger-muted)]">{t.latest7Entries}</p>
           </div>
           <button
             type="button"
             onClick={onViewAllTransactions}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ger-accent)] hover:text-[var(--ger-accent-hover)] transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ger-accent)] hover:text-[var(--ger-accent-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>{t.viewFullLedger}</span>
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -853,7 +853,7 @@ export function DashboardView({
             <button
               type="button"
               onClick={onQuickAdd}
-              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors"
+              className="mt-4 inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--ger-btn-bg)] px-4 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t.logFirstTransaction}</span>

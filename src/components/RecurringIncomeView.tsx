@@ -411,27 +411,17 @@ export function RecurringIncomeView({
       {/* Page Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--ger-ink)]">
+          <h1 className="font-display text-2xl sm:text-[26px] font-semibold tracking-[-0.025em] text-[var(--ger-ink)]">
             {tri.pageTitle}
           </h1>
-          <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-[var(--ger-muted)]">
-            <span>{tri.pageSubtitle}</span>
-            {periodDaysBadge ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-medium text-[var(--ger-ink-secondary)] font-num tabular-nums">
-                  {periodDaysBadge}
-                </span>
-              </>
-            ) : null}
-          </p>
+          <p className="mt-1 text-sm text-[var(--ger-muted)]">{tri.pageSubtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <div
             role="group"
             aria-label={tAll.transactions.periodFilterLabel}
-            className="inline-flex rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
+            className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
           >
             {(
               [
@@ -444,7 +434,7 @@ export function RecurringIncomeView({
                 type="button"
                 onClick={() => onChangePeriodMode(opt.id)}
                 aria-pressed={periodMode === opt.id}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`rounded-lg px-3 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
                   periodMode === opt.id
                     ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                     : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -455,16 +445,16 @@ export function RecurringIncomeView({
             ))}
           </div>
 
-          <div className="inline-flex items-center rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)]">
+          <div className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)]">
             <button
               type="button"
               onClick={() => handleStepPeriod(-1)}
               aria-label={periodMode === 'weekly' ? td.prevWeek : td.prevMonth}
-              className="p-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-l-lg transition-colors"
+              className="flex h-full items-center px-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-l-xl transition-colors"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
-            <div className="px-3 py-1 text-center min-w-[152px] whitespace-nowrap font-num tabular-nums">
+            <div className="px-3 text-center min-w-[152px] whitespace-nowrap font-num tabular-nums leading-tight">
               <div className="text-xs font-medium text-[var(--ger-ink)]">{periodLabel}</div>
               {periodDaysBadge ? (
                 <div className="text-[10px] text-[var(--ger-muted)]">{periodDaysBadge}</div>
@@ -474,7 +464,7 @@ export function RecurringIncomeView({
               type="button"
               onClick={() => handleStepPeriod(1)}
               aria-label={periodMode === 'weekly' ? td.nextWeek : td.nextMonth}
-              className="p-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-r-lg transition-colors"
+              className="flex h-full items-center px-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-r-xl transition-colors"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -483,7 +473,7 @@ export function RecurringIncomeView({
           <button
             type="button"
             onClick={() => openCreateModal()}
-            className="inline-flex items-center gap-2 rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2.5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--ger-btn-bg)] px-4 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{tri.addIncomeBtn}</span>
@@ -493,7 +483,7 @@ export function RecurringIncomeView({
 
       {/* KPI Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-medium text-[var(--ger-muted)]">
               {periodMode === 'monthly' ? tri.kpiMonthlyIncome : tri.kpiWeeklyIncome}
@@ -511,7 +501,7 @@ export function RecurringIncomeView({
           </p>
         </div>
 
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-medium text-[var(--ger-muted)]">{tri.kpiAnnualized}</p>
             <Banknote className="h-4 w-4 text-[var(--ger-accent)] shrink-0" aria-hidden="true" />
@@ -527,7 +517,7 @@ export function RecurringIncomeView({
           </p>
         </div>
 
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-medium text-[var(--ger-muted)]">{tri.kpiNetAfterBills}</p>
             {onOpenFixedExpenses ? (
@@ -562,7 +552,7 @@ export function RecurringIncomeView({
         <div
           role="group"
           aria-label={tri.sourceTypeLabel}
-          className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1 w-fit"
+          className="flex flex-wrap items-center gap-1 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1 w-fit"
         >
           {(
             [
@@ -577,7 +567,7 @@ export function RecurringIncomeView({
               type="button"
               onClick={() => setSourceFilter(opt.id)}
               aria-pressed={sourceFilter === opt.id}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                 sourceFilter === opt.id
                   ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                   : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -591,7 +581,7 @@ export function RecurringIncomeView({
 
       {/* Income Streams Grid or Empty State */}
       {incomeStatuses.length === 0 ? (
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] px-6 py-14 text-center">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] px-6 py-14 text-center">
           <TrendingUp className="mx-auto h-7 w-7 text-[var(--ger-positive)]" aria-hidden="true" />
           <p className="mt-3 text-sm font-medium text-[var(--ger-ink-secondary)]">
             {tri.noIncomeTitle}
@@ -603,7 +593,7 @@ export function RecurringIncomeView({
             <button
               type="button"
               onClick={() => openCreateModal('salary')}
-              className="inline-flex items-center gap-2 rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)]"
+              className="inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--ger-btn-bg)] px-4 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)]"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{tri.createFirstIncome}</span>
@@ -611,7 +601,7 @@ export function RecurringIncomeView({
             <button
               type="button"
               onClick={() => openCreateModal('business')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3.5 py-2 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] transition-colors"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] transition-colors"
             >
               <Briefcase className="h-3.5 w-3.5 text-[var(--ger-accent)]" aria-hidden="true" />
               <span>{tri.sourceBusiness}</span>
@@ -619,7 +609,7 @@ export function RecurringIncomeView({
           </div>
         </div>
       ) : filteredStatuses.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[var(--ger-border)] bg-[var(--ger-surface)] px-5 py-10 text-center space-y-3">
+        <div className="rounded-2xl border border-dashed border-[var(--ger-border)] bg-[var(--ger-surface)] px-5 py-10 text-center space-y-3">
           <p className="text-xs text-[var(--ger-muted)]">{tri.noIncomeTitle}</p>
           <button
             type="button"
@@ -632,7 +622,7 @@ export function RecurringIncomeView({
                     : 'freelance'
               )
             }
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3.5 py-1.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{tri.addIncomeBtn}</span>
@@ -724,7 +714,7 @@ export function RecurringIncomeView({
             return (
               <div
                 key={sub.id}
-                className={`rounded-xl border bg-[var(--ger-surface)] p-5 space-y-4 ${cardBorderClass}`}
+                className={`rounded-2xl border bg-[var(--ger-surface)] p-5 space-y-4 ${cardBorderClass}`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -740,7 +730,7 @@ export function RecurringIncomeView({
                           aria-hidden="true"
                         />
                       )}
-                      <h3 className="truncate text-base font-semibold text-[var(--ger-ink)]">
+                      <h3 className="font-display truncate text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
                         {sub.name}
                       </h3>
                     </div>
@@ -863,7 +853,7 @@ export function RecurringIncomeView({
                     <button
                       type="button"
                       onClick={() => onRecordSubscriptionPayment(sub)}
-                      className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-1.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:border-[var(--ger-positive)]/50 transition-colors whitespace-nowrap"
+                      className="inline-flex h-8 items-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:border-[var(--ger-positive)]/50 transition-colors whitespace-nowrap"
                     >
                       {tri.depositNowBtn}
                     </button>
@@ -876,7 +866,7 @@ export function RecurringIncomeView({
                         onClick={() => onToggleSubscriptionActive(sub)}
                         aria-label={`${sub.active ? ts.pauseAction : ts.resumeAction} ${sub.name}`}
                         title={sub.active ? ts.pauseAction : ts.resumeAction}
-                        className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
+                        className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
                       >
                         {sub.active ? (
                           <Pause className="h-3.5 w-3.5" aria-hidden="true" />
@@ -893,7 +883,7 @@ export function RecurringIncomeView({
                       type="button"
                       onClick={() => openEditModal(sub)}
                       aria-label={`${tAll.transactions.editBtn} ${sub.name}`}
-                      className="rounded-lg p-2 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
+                      className="rounded-xl p-2 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
                     >
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -901,7 +891,7 @@ export function RecurringIncomeView({
                       type="button"
                       onClick={() => onRequestDeleteSubscription(sub)}
                       aria-label={`${tAll.transactions.deleteBtn} ${sub.name}`}
-                      className="rounded-lg p-2 text-[var(--ger-muted)] hover:bg-[var(--ger-negative)]/15 hover:text-[var(--ger-negative)] transition-colors"
+                      className="rounded-xl p-2 text-[var(--ger-muted)] hover:bg-[var(--ger-negative)]/15 hover:text-[var(--ger-negative)] transition-colors"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -916,15 +906,15 @@ export function RecurringIncomeView({
       {/* Add / Edit Recurring Income Modal */}
       {modalOpen ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
           style={{ backgroundColor: 'var(--ger-overlay)' }}
           role="dialog"
           aria-modal="true"
           aria-labelledby="income-modal-title"
         >
-          <div className="w-full max-w-lg rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-6 max-h-[92vh] overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl border border-[var(--ger-border-strong)] bg-[var(--ger-surface)] p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[var(--ger-border)] pb-4">
-              <h2 id="income-modal-title" className="text-lg font-semibold text-[var(--ger-ink)]">
+              <h2 id="income-modal-title" className="font-display text-lg font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
                 {editingIncome ? ts.modalEditIncomeTitle : ts.modalCreateIncomeTitle}
               </h2>
               <button
@@ -932,7 +922,7 @@ export function RecurringIncomeView({
                 onClick={() => setModalOpen(false)}
                 disabled={saving}
                 aria-label={tAll.txModal.cancel}
-                className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
+                className="rounded-xl p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -950,7 +940,7 @@ export function RecurringIncomeView({
                         key={preset.subtype}
                         type="button"
                         onClick={() => applyPreset(preset)}
-                        className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                        className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
                           incomeSubtype === preset.subtype
                             ? 'border-[var(--ger-positive)]/50 bg-[var(--ger-positive)]/10 text-[var(--ger-positive)]'
                             : 'border-[var(--ger-border)] bg-[var(--ger-recessed)] text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]'
@@ -1345,7 +1335,7 @@ export function RecurringIncomeView({
                 </div>
               </div>
 
-              <div className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)]/70 p-3.5 space-y-1.5">
+              <div className="rounded-xl bg-[var(--ger-recessed)]/75 p-3.5 space-y-1.5">
                 <label className="flex items-start gap-2.5 cursor-pointer">
                   <input
                     id="rec-inc-auto-deposit"
@@ -1384,7 +1374,7 @@ export function RecurringIncomeView({
                   value={incomeNotes}
                   onChange={(e) => setIncomeNotes(e.target.value)}
                   placeholder={tri.notesPlaceholder}
-                  className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
+                  className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
                 />
               </div>
 
@@ -1393,14 +1383,14 @@ export function RecurringIncomeView({
                   type="button"
                   onClick={() => setModalOpen(false)}
                   disabled={saving}
-                  className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 py-2 text-sm font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
+                  className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
                 >
                   {tAll.txModal.cancel}
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-lg bg-[var(--ger-btn-bg)] px-5 py-2 text-sm font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] disabled:opacity-60"
+                  className="inline-flex h-9 items-center rounded-xl bg-[var(--ger-btn-bg)] px-5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] disabled:opacity-60"
                 >
                   {saving ? tAll.txModal.saving : ts.saveRecurringIncome}
                 </button>

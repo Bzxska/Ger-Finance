@@ -57,6 +57,12 @@ export function SidebarLayout({
     icon: typeof LayoutDashboard;
   }> = [
     {
+      id: 'dashboard',
+      label: t.nav.dashboard,
+      shortLabel: t.nav.mobileDashboard,
+      icon: LayoutDashboard,
+    },
+    {
       id: 'transactions',
       label: t.nav.transactions,
       shortLabel: t.nav.mobileLedger,
@@ -114,27 +120,48 @@ export function SidebarLayout({
     .toUpperCase();
 
   return (
-    <div className="min-h-screen bg-[var(--ger-canvas)] text-[var(--ger-ink-secondary)] flex flex-col lg:flex-row">
+    <div className="relative min-h-screen bg-[var(--ger-canvas)] text-[var(--ger-ink-secondary)] flex flex-col lg:flex-row">
+      {/* Unified atmospheric backdrop matching Login Screen */}
+      {theme === 'dark' ? (
+        <div
+          aria-hidden="true"
+          className="no-print pointer-events-none fixed inset-0 z-0 overflow-hidden"
+        >
+          <div
+            className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-[0.22]"
+            style={{
+              backgroundImage: `url('${import.meta.env.BASE_URL}assets/aistudio/Cloudy_background___14_Nov_2026__2.06_pm_efd65788.png')`,
+            }}
+          />
+          <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[1100px] h-[480px] bg-gradient-to-b from-white/[0.06] via-white/[0.02] to-transparent rounded-full blur-3xl" />
+          <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/75" />
+        </div>
+      ) : theme === 'light' ? (
+        <div
+          aria-hidden="true"
+          className="no-print pointer-events-none fixed inset-0 z-0 overflow-hidden"
+        >
+          <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[1000px] h-[420px] bg-gradient-to-b from-sky-500/[0.05] via-indigo-500/[0.02] to-transparent rounded-full blur-3xl" />
+        </div>
+      ) : null}
+
       {/* Desktop Left Sidebar */}
-      <aside className="no-print hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between border-r border-[var(--ger-border)] bg-[var(--ger-surface)] px-4 py-6 sticky top-0 h-screen overflow-y-auto">
+      <aside className="no-print relative z-20 hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between border-r border-[var(--ger-border)] bg-[var(--ger-surface)] px-4 py-6 sticky top-0 h-screen overflow-y-auto">
         <div className="space-y-4">
-          <div className="px-2 mb-2">
+          <div className="px-2">
             <GerLogo size="sm" showWordmark />
           </div>
 
           <button
             type="button"
-            onClick={() => onSelectTab('dashboard')}
-            aria-current={activeTab === 'dashboard' ? 'page' : undefined}
-            className={`w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--ger-btn-bg)] px-4 py-3 text-sm font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shadow-xs ${
-              activeTab === 'dashboard' ? 'ring-2 ring-[var(--ger-accent)]' : ''
-            }`}
+            onClick={onQuickAdd}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--ger-btn-bg)] px-4 py-2.5 text-sm font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-all shadow-sm active:scale-[0.99] whitespace-nowrap cursor-pointer"
           >
-            <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">{t.nav.dashboard}</span>
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{t.nav.quickAdd}</span>
           </button>
 
-          <nav aria-label="Main navigation" className="space-y-1 pt-2">
+          <nav aria-label="Main navigation" className="space-y-1 pt-1">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -144,15 +171,15 @@ export function SidebarLayout({
                   type="button"
                   onClick={() => onSelectTab(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors duration-75 whitespace-nowrap ${
+                  className={`w-full flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition-all duration-150 whitespace-nowrap cursor-pointer ${
                     isActive
-                      ? 'bg-[var(--ger-hover)] text-[var(--ger-ink)] border border-[var(--ger-border)]'
-                      : 'text-[var(--ger-muted)] hover:bg-[var(--ger-hover)]/60 hover:text-[var(--ger-ink-secondary)] border border-transparent'
+                      ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] border border-[var(--ger-border-strong)] shadow-2xs'
+                      : 'text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink-secondary)] border border-transparent'
                   }`}
                 >
                   <Icon
-                    className={`h-4 w-4 shrink-0 ${
-                      isActive ? 'text-[var(--ger-accent)]' : 'text-[var(--ger-muted)]'
+                    className={`h-4 w-4 shrink-0 transition-colors ${
+                      isActive ? 'text-[var(--ger-ink)]' : 'text-[var(--ger-muted)]'
                     }`}
                     aria-hidden="true"
                   />
@@ -166,20 +193,20 @@ export function SidebarLayout({
         {/* Appearance & User Profile */}
         <div className="space-y-3 border-t border-[var(--ger-border)] pt-4">
           <PWAInstallButton language={language} />
-          <div className="px-2">
-            <span className="block text-[11px] font-medium text-[var(--ger-muted)] mb-1.5">
+          <div className="px-1">
+            <span className="block text-[11px] font-medium text-[var(--ger-muted)] mb-1.5 px-1">
               {t.nav.theme}
             </span>
             <div
               role="group"
               aria-label={t.nav.theme}
-              className="grid grid-cols-3 gap-1 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
+              className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
             >
               <button
                 type="button"
                 onClick={() => onChangeTheme('dark')}
                 aria-pressed={theme === 'dark'}
-                className={`inline-flex items-center justify-center gap-1 rounded-md py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                   theme === 'dark'
                     ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                     : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -192,7 +219,7 @@ export function SidebarLayout({
                 type="button"
                 onClick={() => onChangeTheme('light')}
                 aria-pressed={theme === 'light'}
-                className={`inline-flex items-center justify-center gap-1 rounded-md py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                   theme === 'light'
                     ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                     : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -205,7 +232,7 @@ export function SidebarLayout({
                 type="button"
                 onClick={() => onChangeTheme('glass')}
                 aria-pressed={theme === 'glass'}
-                className={`inline-flex items-center justify-center gap-1 rounded-md py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                   theme === 'glass'
                     ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                     : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -217,7 +244,7 @@ export function SidebarLayout({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
               {userPhotoUrl && !imgError ? (
                 <img
@@ -225,10 +252,10 @@ export function SidebarLayout({
                   alt={userDisplayName}
                   referrerPolicy="no-referrer"
                   onError={() => setImgError(true)}
-                  className="h-8 w-8 rounded-full object-cover shrink-0 border border-[var(--ger-border)]"
+                  className="h-8 w-8 rounded-full object-cover shrink-0 border border-[var(--ger-border-strong)]"
                 />
               ) : (
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--ger-hover)] text-xs font-semibold text-[var(--ger-ink)]">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--ger-segment-active)] text-xs font-semibold text-[var(--ger-ink)] border border-[var(--ger-border)]">
                   {initials}
                 </div>
               )}
@@ -244,7 +271,7 @@ export function SidebarLayout({
               onClick={onSignOut}
               aria-label={t.nav.signOut}
               title={t.nav.signOut}
-              className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-negative)] transition-colors shrink-0"
+              className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-negative)] transition-colors shrink-0 cursor-pointer"
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -276,7 +303,7 @@ export function SidebarLayout({
                   ? t.nav.glassMode
                   : t.nav.darkMode
             }
-            className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] transition-colors"
+            className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-2 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] transition-colors"
           >
             {theme === 'dark' ? (
               <Sun className="h-4 w-4" aria-hidden="true" />
@@ -289,7 +316,7 @@ export function SidebarLayout({
           <button
             type="button"
             onClick={onQuickAdd}
-            className="inline-flex items-center gap-1 rounded-lg bg-[var(--ger-btn-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1 rounded-xl bg-[var(--ger-btn-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] whitespace-nowrap shrink-0"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{t.nav.addShort}</span>
@@ -298,7 +325,7 @@ export function SidebarLayout({
             type="button"
             onClick={onSignOut}
             aria-label={t.nav.signOut}
-            className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1.5 text-[var(--ger-muted)] hover:text-[var(--ger-negative)]"
+            className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-2 text-[var(--ger-muted)] hover:text-[var(--ger-negative)]"
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -306,7 +333,7 @@ export function SidebarLayout({
       </header>
 
       {/* Main Content Area */}
-      <main className="flex-1 min-w-0 px-4 py-6 pb-24 sm:px-6 lg:px-10 lg:py-8 lg:pb-10">
+      <main className="relative z-10 flex-1 min-w-0 px-4 py-6 pb-24 sm:px-6 lg:px-10 lg:py-8 lg:pb-12">
         <div className="mx-auto max-w-6xl">{children}</div>
       </main>
 
@@ -324,13 +351,16 @@ export function SidebarLayout({
               type="button"
               onClick={() => onSelectTab(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`flex-1 min-w-[64px] shrink-0 flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors duration-75 ${
+              className={`flex-1 min-w-[68px] shrink-0 flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors duration-150 ${
                 isActive
-                  ? 'text-[var(--ger-accent)]'
+                  ? 'text-[var(--ger-ink)]'
                   : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
               }`}
             >
-              <Icon className="h-4 w-4" aria-hidden="true" />
+              <Icon
+                className={`h-4 w-4 ${isActive ? 'text-[var(--ger-accent)]' : ''}`}
+                aria-hidden="true"
+              />
               <span className="truncate max-w-[72px]">{item.shortLabel}</span>
             </button>
           );

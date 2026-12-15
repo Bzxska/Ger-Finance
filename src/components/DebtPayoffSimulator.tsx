@@ -103,7 +103,7 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
   };
 
   return (
-    <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] overflow-hidden">
+    <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] overflow-hidden">
       <div
         className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 sm:px-6 ${
           isExpanded ? 'border-b border-[var(--ger-border)]' : ''
@@ -116,11 +116,11 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
           className="flex flex-1 items-center justify-between gap-3 text-left cursor-pointer group"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--ger-accent)]/10 text-[var(--ger-accent)] shrink-0">
-              <Calculator className="h-4.5 w-4.5" aria-hidden="true" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] text-[var(--ger-accent)] shrink-0">
+              <Calculator className="h-4 w-4" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base font-semibold text-[var(--ger-ink)]">
+              <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
                 Debt Payoff Accelerator & Simulator
               </h2>
               <p className="text-xs text-[var(--ger-muted)] mt-0.5 truncate">
@@ -129,7 +129,7 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
             </div>
           </div>
 
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] text-[var(--ger-muted)] group-hover:text-[var(--ger-ink)] group-hover:bg-[var(--ger-hover)] transition-colors shrink-0">
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] text-[var(--ger-muted)] group-hover:text-[var(--ger-ink)] group-hover:bg-[var(--ger-hover)] transition-colors shrink-0">
             <ChevronDown
               className={`h-4 w-4 transition-transform duration-200 ${
                 isExpanded ? 'rotate-180' : ''
@@ -144,7 +144,7 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
             value={selectedLoan.id}
             onChange={(e) => setSelectedLoanId(e.target.value)}
             aria-label="Select loan to simulate"
-            className="rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-1.5 text-xs font-medium text-[var(--ger-ink)] focus:outline-none focus:border-[var(--ger-accent)] transition-colors shrink-0"
+            className="h-9 rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 text-xs font-medium text-[var(--ger-ink)] focus:outline-none focus:border-[var(--ger-accent)] transition-colors shrink-0"
           >
             {activeLoans.map((l) => (
               <option key={l.id} value={l.id}>
@@ -160,7 +160,7 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Controls Column */}
         <div className="lg:col-span-4 space-y-4 lg:pr-5 lg:border-r border-[var(--ger-border)]">
-          <div className="rounded-lg bg-[var(--ger-recessed)]/70 p-3.5 border border-[var(--ger-border)] space-y-2">
+          <div className="rounded-xl bg-[var(--ger-recessed)]/75 p-4 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-[var(--ger-muted)]">Selected Debt</span>
               <span className="text-[11px] text-[var(--ger-muted)] font-num tabular-nums">
@@ -198,7 +198,7 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
                 value={extraPayment}
                 onChange={(e) => setExtraPayment(formatNumberInput(e.target.value))}
                 placeholder={selectedLoan.currency === 'MNT' ? '50,000' : '150'}
-                className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] py-2 pl-7 pr-3 text-sm text-[var(--ger-ink)] focus:outline-none focus:border-[var(--ger-accent)] font-num tabular-nums transition-colors"
+                className="w-full rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] py-2 pl-7 pr-3 text-sm text-[var(--ger-ink)] focus:outline-none focus:border-[var(--ger-accent)] font-num tabular-nums transition-colors"
               />
             </div>
             <div className="grid grid-cols-2 gap-1.5">
@@ -209,10 +209,10 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
                     key={amt}
                     type="button"
                     onClick={() => setExtraPayment(amt)}
-                    className={`rounded-lg px-2.5 py-1.5 border text-xs font-medium transition-colors font-num tabular-nums cursor-pointer ${
+                    className={`rounded-xl px-2.5 py-1.5 border text-xs font-medium transition-colors font-num tabular-nums cursor-pointer ${
                       isSelected
-                        ? 'bg-[var(--ger-accent)]/15 border-[var(--ger-accent)]/50 text-[var(--ger-accent)]'
-                        : 'bg-[var(--ger-recessed)] border-[var(--ger-border)] text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]'
+                        ? 'bg-[var(--ger-segment-active)] border-[var(--ger-border-strong)] text-[var(--ger-ink)]'
+                        : 'bg-[var(--ger-recessed)] border-[var(--ger-border)] text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]'
                     }`}
                   >
                     +{amt}
@@ -224,9 +224,9 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
         </div>
 
         {/* Results Column */}
-        <div className="lg:col-span-8 space-y-3.5">
+        <div className="lg:col-span-8 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div className="rounded-lg p-4 bg-[var(--ger-recessed)]/50 border border-[var(--ger-border)] space-y-2">
+            <div className="rounded-xl p-4 bg-[var(--ger-recessed)]/70 space-y-2">
               <div className="flex items-center justify-between gap-2 text-xs text-[var(--ger-muted)]">
                 <span className="inline-flex items-center gap-1.5 font-medium">
                   <Clock className="w-3.5 h-3.5" />
@@ -247,10 +247,10 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
               </div>
             </div>
 
-            <div className="rounded-lg p-4 bg-[var(--ger-accent)]/10 border border-[var(--ger-accent)]/30 space-y-2">
-              <div className="flex items-center justify-between gap-2 text-xs text-[var(--ger-accent)]">
+            <div className="rounded-xl p-4 bg-[var(--ger-segment-active)] border border-[var(--ger-border-strong)] space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs text-[var(--ger-ink)]">
                 <span className="inline-flex items-center gap-1.5 font-semibold">
-                  <Zap className="w-3.5 h-3.5" />
+                  <Zap className="w-3.5 h-3.5 text-[var(--ger-positive)]" />
                   Accelerated Plan
                 </span>
                 <span className="font-medium font-num tabular-nums">
@@ -270,7 +270,7 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
           </div>
 
           {/* Visual Payoff Timeline Comparison */}
-          <div className="rounded-lg p-3.5 bg-[var(--ger-recessed)]/40 border border-[var(--ger-border)] space-y-2">
+          <div className="rounded-xl p-4 bg-[var(--ger-recessed)]/55 space-y-2">
             <div className="flex items-center justify-between text-[11px] text-[var(--ger-muted)] font-num tabular-nums">
               <span>Payoff Timeline Comparison</span>
               <span>
@@ -281,11 +281,11 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
             </div>
             <div className="space-y-1.5">
               <div className="h-2 w-full rounded-full bg-[var(--ger-track)] overflow-hidden">
-                <div className="h-full w-full rounded-full bg-black/75 dark:bg-[var(--ger-muted)]/40" />
+                <div className="h-full w-full rounded-full bg-[var(--ger-muted)]/35" />
               </div>
               <div className="h-2 w-full rounded-full bg-[var(--ger-track)] overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-black dark:bg-[var(--ger-accent)] transition-all duration-300"
+                  className="h-full rounded-full bg-[var(--ger-progress)] transition-all duration-300"
                   style={{ width: `${timelineRatioPct}%` }}
                 />
               </div>
@@ -293,10 +293,10 @@ export const DebtPayoffSimulator: React.FC<DebtPayoffSimulatorProps> = ({
           </div>
 
           {/* Savings Highlight Banner */}
-          <div className="rounded-lg p-4 bg-[var(--ger-recessed)]/50 border border-[var(--ger-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="pt-3 border-t border-[var(--ger-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--ger-positive)]/10 text-[var(--ger-positive)] shrink-0">
-                <TrendingDown className="h-4.5 w-4.5" />
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--ger-positive)]/12 text-[var(--ger-positive)] shrink-0">
+                <TrendingDown className="h-4 w-4" />
               </div>
               <div>
                 <div className="text-sm font-semibold text-[var(--ger-ink)]">

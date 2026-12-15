@@ -296,7 +296,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
   const clearLabel = language === 'mn' ? 'Арилгах' : 'Clear';
 
   const triggerPadding =
-    size === 'sm' ? 'px-3 py-1.5 text-xs rounded-lg' : 'px-3.5 py-2.5 text-sm rounded-xl';
+    size === 'sm' ? 'px-3 h-9 text-xs rounded-xl' : 'px-3.5 py-2.5 text-sm rounded-xl';
   const surfaceBg =
     surface === 'surface' ? 'bg-[var(--ger-surface)]' : 'bg-[var(--ger-recessed)]';
 
@@ -308,7 +308,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
           aria-modal="false"
           aria-label={ariaLabel || resolvedPlaceholder}
           style={{ top: coords.top, left: coords.left, width: 296 }}
-          className="fixed z-[100] bg-[var(--ger-surface)] border border-[var(--ger-border)] rounded-2xl shadow-2xl p-3.5 select-none text-[var(--ger-ink)]"
+          className="fixed z-[100] bg-[var(--ger-surface)] border border-[var(--ger-border-strong)] rounded-2xl shadow-2xl p-3.5 select-none text-[var(--ger-ink)]"
         >
           {/* Calendar Header */}
           <div className="flex items-center justify-between gap-1 mb-3">

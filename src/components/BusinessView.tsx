@@ -56,7 +56,6 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   BarChart3,
-  Briefcase,
   Building,
   DollarSign,
   Download,
@@ -659,17 +658,16 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
       {/* Header & Primary Actions */}
       <div className="no-print flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--ger-ink)] flex items-center gap-2.5">
-            <Briefcase className="w-6 h-6 text-[var(--ger-ink)]" />
+          <h1 className="font-display text-2xl sm:text-[26px] font-semibold tracking-[-0.025em] text-[var(--ger-ink)]">
             {t.business.title}
           </h1>
           <p className="text-sm text-[var(--ger-muted)] mt-1">{t.business.subtitle}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Venture Scope Filter */}
           {ventures.length > 0 && (
-            <div className="flex items-center gap-2 rounded-lg bg-[var(--ger-surface)] border border-[var(--ger-border)] px-3 py-2 text-xs text-[var(--ger-ink-secondary)]">
+            <div className="flex h-9 items-center gap-2 rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] px-3 text-xs text-[var(--ger-ink-secondary)]">
               <ListFilter className="w-3.5 h-3.5 text-[var(--ger-muted)] shrink-0" />
               <select
                 value={selectedVentureFilter}
@@ -695,7 +693,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
 
           <button
             onClick={() => openNewEntry('income')}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2.5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--ger-btn-bg)] px-4 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             {isMn ? 'Орлого нэмэх' : 'Add Income'}
@@ -703,7 +701,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
 
           <button
             onClick={() => openNewEntry('expense')}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ger-surface)] border border-[var(--ger-border-strong)] px-4 py-2.5 text-xs font-semibold text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border-strong)] px-4 text-xs font-semibold text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             {isMn ? 'Зардал нэмэх' : 'Add Expense'}
@@ -711,7 +709,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
 
           <button
             onClick={openNewVenture}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ger-surface)] border border-[var(--ger-border)] px-3.5 py-2.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] px-3.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Building className="w-3.5 h-3.5" />
             {t.business.newVentureBtn}
@@ -720,7 +718,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
           <button
             type="button"
             onClick={handleExportBusinessCSV}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ger-surface)] border border-[var(--ger-border)] px-3 py-2.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] px-3 text-xs font-medium text-[var(--ger-ink-secondary)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             <span>CSV</span>
@@ -729,7 +727,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
           <button
             type="button"
             onClick={handlePrintPnLReport}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ger-surface)] border border-[var(--ger-border)] px-3 py-2.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] px-3 text-xs font-medium text-[var(--ger-ink-secondary)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
             <span>{isMn ? 'P&L Тайлан' : 'P&L Report'}</span>
@@ -739,7 +737,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
 
       {/* 4 KPI Cards (Matching DashboardView styling) */}
       <section className="no-print grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <div className="flex items-center justify-between text-xs font-medium text-[var(--ger-muted)]">
             <span>{isMn ? 'Нийт бизнес орлого' : 'Total Business Income'}</span>
             <ArrowUpRight className="w-4 h-4 text-[var(--ger-accent)]" />
@@ -752,7 +750,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
           </p>
         </div>
 
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <div className="flex items-center justify-between text-xs font-medium text-[var(--ger-muted)]">
             <span>{isMn ? 'Үйл ажиллагааны зардал' : 'Operating Expenses'}</span>
             <ArrowDownRight className="w-4 h-4 text-[var(--ger-negative)]" />
@@ -765,7 +763,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
           </p>
         </div>
 
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <div className="flex items-center justify-between text-xs font-medium text-[var(--ger-muted)]">
             <span>{isMn ? 'Цэвэр ашиг' : 'Net Business Profit'}</span>
             <TrendingUp className="w-4 h-4 text-[var(--ger-positive)]" />
@@ -789,7 +787,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
           </p>
         </div>
 
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <div className="flex items-center justify-between text-xs font-medium text-[var(--ger-muted)]">
             <span>{isMn ? 'Зорьсон орлогын биелэлт' : 'Revenue Goal Progress'}</span>
             <BarChart3 className="w-4 h-4 text-[var(--ger-muted)]" />
@@ -815,7 +813,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
           onClick={() => setActiveSubTab('overview')}
           className={`pb-3 text-sm font-medium transition-colors border-b-2 -mb-px whitespace-nowrap shrink-0 cursor-pointer ${
             activeSubTab === 'overview'
-              ? 'border-[var(--ger-ink)] text-[var(--ger-ink)]'
+              ? 'border-[var(--ger-accent)] text-[var(--ger-ink)]'
               : 'border-transparent text-[var(--ger-muted)] hover:text-[var(--ger-ink)]'
           }`}
         >
@@ -826,7 +824,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
           onClick={() => setActiveSubTab('transactions')}
           className={`pb-3 text-sm font-medium transition-colors border-b-2 -mb-px whitespace-nowrap shrink-0 cursor-pointer ${
             activeSubTab === 'transactions'
-              ? 'border-[var(--ger-ink)] text-[var(--ger-ink)]'
+              ? 'border-[var(--ger-accent)] text-[var(--ger-ink)]'
               : 'border-transparent text-[var(--ger-muted)] hover:text-[var(--ger-ink)]'
           }`}
         >
@@ -837,7 +835,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
           onClick={() => setActiveSubTab('incomes')}
           className={`pb-3 text-sm font-medium transition-colors border-b-2 -mb-px whitespace-nowrap shrink-0 cursor-pointer ${
             activeSubTab === 'incomes'
-              ? 'border-[var(--ger-ink)] text-[var(--ger-ink)]'
+              ? 'border-[var(--ger-accent)] text-[var(--ger-ink)]'
               : 'border-transparent text-[var(--ger-muted)] hover:text-[var(--ger-ink)]'
           }`}
         >
@@ -848,7 +846,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
           onClick={() => setActiveSubTab('expenses')}
           className={`pb-3 text-sm font-medium transition-colors border-b-2 -mb-px whitespace-nowrap shrink-0 cursor-pointer ${
             activeSubTab === 'expenses'
-              ? 'border-[var(--ger-ink)] text-[var(--ger-ink)]'
+              ? 'border-[var(--ger-accent)] text-[var(--ger-ink)]'
               : 'border-transparent text-[var(--ger-muted)] hover:text-[var(--ger-ink)]'
           }`}
         >
@@ -859,7 +857,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
           onClick={() => setActiveSubTab('ventures')}
           className={`pb-3 text-sm font-medium transition-colors border-b-2 -mb-px whitespace-nowrap shrink-0 cursor-pointer ${
             activeSubTab === 'ventures'
-              ? 'border-[var(--ger-ink)] text-[var(--ger-ink)]'
+              ? 'border-[var(--ger-accent)] text-[var(--ger-ink)]'
               : 'border-transparent text-[var(--ger-muted)] hover:text-[var(--ger-ink)]'
           }`}
         >
@@ -873,10 +871,10 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
           {/* Row 1: 6-Month Cash Flow Chart + Venture Performance Comparison */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* 6-Month Business Cash Flow BarChart */}
-            <div className="lg:col-span-7 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-5 flex flex-col justify-between">
+            <div className="lg:col-span-7 rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-5 flex flex-col justify-between">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-semibold text-[var(--ger-ink)]">
+                  <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
                     {isMn
                       ? 'Бизнесийн мөнгөн урсгал (Сүүлийн 6 сар)'
                       : 'Monthly Business Cash Flow (6 Months)'}
@@ -936,7 +934,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                         if (!active || !payload || !payload.length) return null;
                         const row = payload[0].payload as (typeof monthlyCashFlowData)[number];
                         return (
-                          <div className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)] px-3.5 py-2.5 text-xs shadow-md">
+                          <div className="rounded-xl border border-[var(--ger-border-strong)] bg-[var(--ger-surface)]/95 backdrop-blur-xl px-3.5 py-2.5 text-xs shadow-2xl">
                             <p className="font-semibold text-[var(--ger-ink)] mb-1.5">
                               {row.fullLabel}
                             </p>
@@ -1003,7 +1001,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                 {monthlyCashFlowData.map((m) => (
                   <div
                     key={m.monthKey}
-                    className="rounded-lg p-2 bg-[var(--ger-recessed)] border border-[var(--ger-border)]"
+                    className="rounded-xl p-2.5 bg-[var(--ger-recessed)]/75"
                   >
                     <div className="text-[11px] text-[var(--ger-muted)]">{m.label}</div>
                     <div
@@ -1024,11 +1022,11 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
             </div>
 
             {/* Venture Performance & Revenue Target Progress */}
-            <div className="lg:col-span-5 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-5 flex flex-col justify-between">
+            <div className="lg:col-span-5 rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-5 flex flex-col justify-between">
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h2 className="text-base font-semibold text-[var(--ger-ink)]">
+                    <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
                       {isMn ? 'Төслүүдийн гүйцэтгэл' : 'Venture Performance'}
                     </h2>
                     <p className="text-xs text-[var(--ger-muted)] mt-0.5">
@@ -1046,7 +1044,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                 </div>
 
                 {venturePerformanceData.length === 0 ? (
-                  <div className="flex h-52 flex-col items-center justify-center rounded-lg border border-dashed border-[var(--ger-border)] bg-[var(--ger-recessed)]/60 p-6 text-center space-y-3">
+                  <div className="flex h-52 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--ger-border)] bg-[var(--ger-recessed)]/60 p-6 text-center space-y-3">
                     <p className="text-xs text-[var(--ger-muted)]">
                       {isMn
                         ? 'Төсөл эсвэл гүйлгээ нэмж гүйцэтгэлийн графикийг харна уу.'
@@ -1054,17 +1052,17 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                     </p>
                     <button
                       onClick={openNewVenture}
-                      className="rounded-lg bg-[var(--ger-btn-bg)] px-3.5 py-2 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
+                      className="inline-flex h-9 items-center rounded-xl bg-[var(--ger-btn-bg)] px-3.5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
                     >
                       {t.business.createFirstVenture}
                     </button>
                   </div>
                 ) : (
-                  <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+                  <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
                     {venturePerformanceData.map((vp) => (
                       <div
                         key={vp.id}
-                        className="rounded-lg p-3.5 bg-[var(--ger-recessed)] border border-[var(--ger-border)] space-y-2.5"
+                        className="rounded-xl p-3.5 bg-[var(--ger-recessed)]/75 space-y-2.5"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-sm font-semibold text-[var(--ger-ink)] truncate">
@@ -1162,10 +1160,10 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
           {/* Row 2: Income Sources Breakdown & Expense Categories Breakdown */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Income Sources Visual Breakdown */}
-            <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-4">
+            <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="text-base font-semibold text-[var(--ger-ink)]">
+                  <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
                     {isMn ? 'Орлогын эх үүсвэрийн бүтэц' : 'Income by Revenue Source'}
                   </h2>
                   <p className="text-xs text-[var(--ger-muted)] mt-0.5">
@@ -1183,7 +1181,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
               </div>
 
               {incomeCategoryBreakdown.length === 0 ? (
-                <div className="flex h-40 items-center justify-center rounded-lg border border-dashed border-[var(--ger-border)] bg-[var(--ger-recessed)]/60 px-4 text-center text-xs text-[var(--ger-muted)]">
+                <div className="flex h-40 items-center justify-center rounded-xl border border-dashed border-[var(--ger-border)] bg-[var(--ger-recessed)]/60 px-4 text-center text-xs text-[var(--ger-muted)]">
                   {isMn
                     ? 'Орлогын задаргааг харахын тулд бизнесийн орлого нэмнэ үү.'
                     : 'No business income logged yet. Click "+ Add Income" to record revenue.'}
@@ -1217,10 +1215,10 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
             </div>
 
             {/* Expense Categories Visual Breakdown */}
-            <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-4">
+            <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="text-base font-semibold text-[var(--ger-ink)]">
+                  <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
                     {isMn ? 'Үйл ажиллагааны зардлын бүтэц' : 'Expenses by Cost Category'}
                   </h2>
                   <p className="text-xs text-[var(--ger-muted)] mt-0.5">
@@ -1238,7 +1236,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
               </div>
 
               {expenseCategoryBreakdown.length === 0 ? (
-                <div className="flex h-40 items-center justify-center rounded-lg border border-dashed border-[var(--ger-border)] bg-[var(--ger-recessed)]/60 px-4 text-center text-xs text-[var(--ger-muted)]">
+                <div className="flex h-40 items-center justify-center rounded-xl border border-dashed border-[var(--ger-border)] bg-[var(--ger-recessed)]/60 px-4 text-center text-xs text-[var(--ger-muted)]">
                   {isMn
                     ? 'Зардлын задаргааг харахын тулд бизнесийн зардал нэмнэ үү.'
                     : 'No operating expenses logged yet. Click "+ Add Expense" to record costs.'}
@@ -1273,10 +1271,10 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
           </div>
 
           {/* Row 3: Recent Business Transactions Preview */}
-          <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-4">
+          <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-base font-semibold text-[var(--ger-ink)]">
+                <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
                   {isMn ? 'Сүүлийн бизнес гүйлгээнүүд' : 'Recent Business Transactions'}
                 </h2>
                 <p className="text-xs text-[var(--ger-muted)] mt-0.5">
@@ -1296,7 +1294,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
             </div>
 
             {ventureScopedEntries.length === 0 ? (
-              <div className="py-10 text-center space-y-3 rounded-lg border border-dashed border-[var(--ger-border)] bg-[var(--ger-recessed)]/60">
+              <div className="py-10 text-center space-y-3 rounded-xl border border-dashed border-[var(--ger-border)] bg-[var(--ger-recessed)]/60">
                 <p className="text-sm text-[var(--ger-muted)]">
                   {isMn
                     ? 'Бизнесийн орлого эсвэл зардал бүртгэгдээгүй байна.'
@@ -1305,13 +1303,13 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                 <div className="flex items-center justify-center gap-3">
                   <button
                     onClick={() => openNewEntry('income')}
-                    className="rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
+                    className="inline-flex h-9 items-center rounded-xl bg-[var(--ger-btn-bg)] px-4 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
                   >
                     + {isMn ? 'Орлого нэмэх' : 'Add Income'}
                   </button>
                   <button
                     onClick={() => openNewEntry('expense')}
-                    className="rounded-lg border border-[var(--ger-border-strong)] bg-[var(--ger-surface)] px-4 py-2 text-xs font-semibold text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors cursor-pointer"
+                    className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border-strong)] bg-[var(--ger-surface)] px-4 text-xs font-semibold text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors cursor-pointer"
                   >
                     + {isMn ? 'Зардал нэмэх' : 'Add Expense'}
                   </button>
@@ -1353,8 +1351,8 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-medium text-[var(--ger-ink)]">{entry.name}</span>
                               {entry.mirrorToLedger ? (
-                                <span className="rounded bg-[var(--ger-accent)]/12 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-accent)]">
-                                  {t.business.inMainLedgerBadge}
+                                <span className="text-[11px] font-medium text-[var(--ger-accent)]">
+                                  · {t.business.inMainLedgerBadge}
                                 </span>
                               ) : null}
                             </div>
@@ -1431,7 +1429,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
       {activeSubTab === 'transactions' && (
         <div className="no-print space-y-4">
           {/* Filter Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] p-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-[var(--ger-surface)] border border-[var(--ger-border)] p-4">
             <div className="relative flex-1 max-w-md">
               <Search className="w-4 h-4 text-[var(--ger-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -1443,16 +1441,16 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                     ? 'Орлого, зардал, төсөл эсвэл тэмдэглэлээр хайх...'
                     : 'Search business incomes, expenses, ventures, or notes...'
                 }
-                className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] pl-9 pr-3 py-2 text-xs text-[var(--ger-ink)] placeholder-[var(--ger-muted)] focus:outline-none focus:border-[var(--ger-accent)]"
+                className="h-9 w-full rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] pl-9 pr-3 text-xs text-[var(--ger-ink)] placeholder-[var(--ger-muted)] focus:outline-none focus:border-[var(--ger-accent)]"
               />
             </div>
 
-            <div className="inline-flex items-center gap-1 rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] p-1">
+            <div className="inline-flex h-9 items-center gap-1 rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] p-1">
               {(['all', 'income', 'expense'] as const).map((mode) => (
                 <button
                   key={mode}
                   onClick={() => setTxTypeFilter(mode)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  className={`rounded-lg px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
                     txTypeFilter === mode
                       ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                       : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -1475,11 +1473,11 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
           </div>
 
           {filteredTransactions.length === 0 ? (
-            <div className="p-12 text-center rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] space-y-4">
-              <div className="w-12 h-12 mx-auto rounded-lg bg-[var(--ger-recessed)] flex items-center justify-center text-[var(--ger-ink)]">
+            <div className="p-12 text-center rounded-2xl bg-[var(--ger-surface)] border border-[var(--ger-border)] space-y-4">
+              <div className="w-12 h-12 mx-auto rounded-xl bg-[var(--ger-recessed)] flex items-center justify-center text-[var(--ger-ink)]">
                 <DollarSign className="w-6 h-6" />
               </div>
-              <h3 className="text-base font-medium text-[var(--ger-ink)]">
+              <h3 className="font-display text-base font-semibold text-[var(--ger-ink)]">
                 {isMn ? 'Бизнес гүйлгээ олдсонгүй' : 'No business transactions found'}
               </h3>
               <p className="text-sm text-[var(--ger-muted)] max-w-md mx-auto">
@@ -1490,20 +1488,20 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
               <div className="flex items-center justify-center gap-3">
                 <button
                   onClick={() => openNewEntry('income')}
-                  className="rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
+                  className="inline-flex h-9 items-center rounded-xl bg-[var(--ger-btn-bg)] px-4 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
                 >
                   + {isMn ? 'Орлого нэмэх' : 'Add Income'}
                 </button>
                 <button
                   onClick={() => openNewEntry('expense')}
-                  className="rounded-lg border border-[var(--ger-border-strong)] bg-[var(--ger-surface)] px-4 py-2 text-xs font-semibold text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors cursor-pointer"
+                  className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border-strong)] bg-[var(--ger-surface)] px-4 text-xs font-semibold text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors cursor-pointer"
                 >
                   + {isMn ? 'Зардал нэмэх' : 'Add Expense'}
                 </button>
               </div>
             </div>
           ) : (
-            <div className="rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] overflow-x-auto">
+            <div className="rounded-2xl bg-[var(--ger-surface)] border border-[var(--ger-border)] overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-[var(--ger-border)] text-xs text-[var(--ger-muted)]">
@@ -1534,8 +1532,8 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-medium text-[var(--ger-ink)]">{entry.name}</span>
                             {entry.mirrorToLedger ? (
-                              <span className="rounded bg-[var(--ger-accent)]/12 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-accent)]">
-                                {t.business.inMainLedgerBadge}
+                              <span className="text-[11px] font-medium text-[var(--ger-accent)]">
+                                · {t.business.inMainLedgerBadge}
                               </span>
                             ) : null}
                           </div>
@@ -1611,11 +1609,11 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
       {activeSubTab === 'incomes' && (
         <div className="no-print space-y-4">
           {incomeEntries.length === 0 ? (
-            <div className="p-12 text-center rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] space-y-4">
-              <div className="w-12 h-12 mx-auto rounded-lg bg-[var(--ger-recessed)] flex items-center justify-center text-[var(--ger-ink)]">
+            <div className="p-12 text-center rounded-2xl bg-[var(--ger-surface)] border border-[var(--ger-border)] space-y-4">
+              <div className="w-12 h-12 mx-auto rounded-xl bg-[var(--ger-recessed)] flex items-center justify-center text-[var(--ger-ink)]">
                 <TrendingUp className="w-6 h-6" />
               </div>
-              <h3 className="text-base font-medium text-[var(--ger-ink)]">
+              <h3 className="font-display text-base font-semibold text-[var(--ger-ink)]">
                 {isMn ? 'Бизнесийн орлого бүртгэгдээгүй байна' : 'No business income logged yet'}
               </h3>
               <p className="text-sm text-[var(--ger-muted)] max-w-md mx-auto">
@@ -1625,13 +1623,13 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
               </p>
               <button
                 onClick={() => openNewEntry('income')}
-                className="rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2 text-sm font-medium text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
+                className="inline-flex h-9 items-center rounded-xl bg-[var(--ger-btn-bg)] px-4 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
               >
                 + {isMn ? 'Анхны орлого нэмэх' : 'Add Business Income'}
               </button>
             </div>
           ) : (
-            <div className="rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] overflow-x-auto">
+            <div className="rounded-2xl bg-[var(--ger-surface)] border border-[var(--ger-border)] overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-[var(--ger-border)] text-xs text-[var(--ger-muted)]">
@@ -1660,8 +1658,8 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-medium text-[var(--ger-ink)]">{inc.name}</span>
                             {inc.mirrorToLedger ? (
-                              <span className="rounded bg-[var(--ger-accent)]/12 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-accent)]">
-                                {t.business.inMainLedgerBadge}
+                              <span className="text-[11px] font-medium text-[var(--ger-accent)]">
+                                · {t.business.inMainLedgerBadge}
                               </span>
                             ) : null}
                           </div>
@@ -1715,11 +1713,11 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
       {activeSubTab === 'expenses' && (
         <div className="no-print space-y-4">
           {expenseEntries.length === 0 ? (
-            <div className="p-12 text-center rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] space-y-4">
-              <div className="w-12 h-12 mx-auto rounded-lg bg-[var(--ger-recessed)] flex items-center justify-center text-[var(--ger-ink)]">
+            <div className="p-12 text-center rounded-2xl bg-[var(--ger-surface)] border border-[var(--ger-border)] space-y-4">
+              <div className="w-12 h-12 mx-auto rounded-xl bg-[var(--ger-recessed)] flex items-center justify-center text-[var(--ger-ink)]">
                 <DollarSign className="w-6 h-6" />
               </div>
-              <h3 className="text-base font-medium text-[var(--ger-ink)]">
+              <h3 className="font-display text-base font-semibold text-[var(--ger-ink)]">
                 {t.business.noExpensesTitle}
               </h3>
               <p className="text-sm text-[var(--ger-muted)] max-w-md mx-auto">
@@ -1727,13 +1725,13 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
               </p>
               <button
                 onClick={() => openNewEntry('expense')}
-                className="rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2 text-sm font-medium text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
+                className="inline-flex h-9 items-center rounded-xl bg-[var(--ger-btn-bg)] px-4 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
               >
                 + {t.business.createFirstExpense}
               </button>
             </div>
           ) : (
-            <div className="rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] overflow-x-auto">
+            <div className="rounded-2xl bg-[var(--ger-surface)] border border-[var(--ger-border)] overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-[var(--ger-border)] text-xs text-[var(--ger-muted)]">
@@ -1762,8 +1760,8 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-medium text-[var(--ger-ink)]">{exp.name}</span>
                             {exp.mirrorToLedger ? (
-                              <span className="rounded bg-[var(--ger-accent)]/12 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-accent)]">
-                                {t.business.inMainLedgerBadge}
+                              <span className="text-[11px] font-medium text-[var(--ger-accent)]">
+                                · {t.business.inMainLedgerBadge}
                               </span>
                             ) : null}
                           </div>
@@ -1817,11 +1815,11 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
       {activeSubTab === 'ventures' && (
         <div className="no-print space-y-4">
           {ventures.length === 0 ? (
-            <div className="p-12 text-center rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] space-y-4">
-              <div className="w-12 h-12 mx-auto rounded-lg bg-[var(--ger-recessed)] flex items-center justify-center text-[var(--ger-ink)]">
+            <div className="p-12 text-center rounded-2xl bg-[var(--ger-surface)] border border-[var(--ger-border)] space-y-4">
+              <div className="w-12 h-12 mx-auto rounded-xl bg-[var(--ger-recessed)] flex items-center justify-center text-[var(--ger-ink)]">
                 <Building className="w-6 h-6" />
               </div>
-              <h3 className="text-base font-medium text-[var(--ger-ink)]">
+              <h3 className="font-display text-base font-semibold text-[var(--ger-ink)]">
                 {t.business.noVenturesTitle}
               </h3>
               <p className="text-sm text-[var(--ger-muted)] max-w-md mx-auto">
@@ -1829,7 +1827,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
               </p>
               <button
                 onClick={openNewVenture}
-                className="rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2 text-sm font-medium text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
+                className="inline-flex h-9 items-center rounded-xl bg-[var(--ger-btn-bg)] px-4 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
               >
                 {t.business.createFirstVenture}
               </button>
@@ -1860,11 +1858,11 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                 return (
                   <div
                     key={ven.id}
-                    className="p-6 rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] space-y-4 flex flex-col justify-between"
+                    className="p-6 rounded-2xl bg-[var(--ger-surface)] border border-[var(--ger-border)] space-y-4 flex flex-col justify-between"
                   >
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
-                        <h3 className="text-lg font-semibold text-[var(--ger-ink)]">{ven.name}</h3>
+                        <h3 className="font-display text-lg font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">{ven.name}</h3>
                         <span className="text-xs text-[var(--ger-muted)] capitalize">
                           {ven.status}
                         </span>
@@ -1931,13 +1929,13 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                         <div className="flex items-center gap-2">
                           <button
                             onClick={() => openNewEntry('income', ven.id)}
-                            className="rounded-md px-2.5 py-1 bg-[var(--ger-btn-bg)] text-[var(--ger-btn-text)] text-xs font-medium hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
+                            className="inline-flex h-8 items-center rounded-lg px-2.5 bg-[var(--ger-btn-bg)] text-[var(--ger-btn-text)] text-xs font-semibold hover:bg-[var(--ger-btn-hover)] transition-colors cursor-pointer"
                           >
                             + {isMn ? 'Орлого' : 'Income'}
                           </button>
                           <button
                             onClick={() => openNewEntry('expense', ven.id)}
-                            className="rounded-md px-2.5 py-1 border border-[var(--ger-border-strong)] bg-[var(--ger-recessed)] text-[var(--ger-ink)] text-xs font-medium hover:bg-[var(--ger-hover)] transition-colors cursor-pointer"
+                            className="inline-flex h-8 items-center rounded-lg px-2.5 border border-[var(--ger-border-strong)] bg-[var(--ger-recessed)] text-[var(--ger-ink)] text-xs font-medium hover:bg-[var(--ger-hover)] transition-colors cursor-pointer"
                           >
                             + {isMn ? 'Зардал' : 'Expense'}
                           </button>
@@ -1971,9 +1969,9 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
 
       {/* Venture Modal */}
       {isVentureModalOpen && (
-        <div className="fixed inset-0 z-50 bg-[var(--ger-overlay)] flex items-center justify-center p-4 backdrop-blur-xs">
-          <div className="rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] w-full max-w-lg p-6 space-y-6 shadow-xl">
-            <h2 className="text-xl font-semibold text-[var(--ger-ink)]">
+        <div className="fixed inset-0 z-50 bg-[var(--ger-overlay)] flex items-center justify-center p-4 backdrop-blur-md">
+          <div className="rounded-2xl bg-[var(--ger-surface)] border border-[var(--ger-border-strong)] w-full max-w-lg p-6 space-y-6 shadow-2xl">
+            <h2 className="font-display text-lg font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
               {editingVenture ? t.business.ventureModalEdit : t.business.ventureModalCreate}
             </h2>
             <form onSubmit={handleSaveVenture} className="space-y-4">
@@ -1987,7 +1985,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                   value={vName}
                   onChange={(e) => setVName(e.target.value)}
                   placeholder={t.business.ventureNamePlaceholder}
-                  className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
+                  className="w-full rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
                 />
               </div>
 
@@ -1999,7 +1997,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                   value={vDesc}
                   onChange={(e) => setVDesc(e.target.value)}
                   rows={2}
-                  className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
+                  className="w-full rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
                 />
               </div>
 
@@ -2013,7 +2011,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                     onChange={(e) =>
                       setVStatus(e.target.value as 'active' | 'paused' | 'completed')
                     }
-                    className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
+                    className="w-full rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
                   >
                     <option value="active">{isMn ? 'Идэвхтэй' : 'Active'}</option>
                     <option value="paused">{isMn ? 'Түр зогсоосон' : 'Paused'}</option>
@@ -2027,7 +2025,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                   <select
                     value={vCurrency}
                     onChange={(e) => setVCurrency(e.target.value as CurrencyCode)}
-                    className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
+                    className="w-full rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
                   >
                     <option value="USD">USD ($)</option>
                     <option value="MNT">MNT (₮)</option>
@@ -2048,7 +2046,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                   value={vTarget}
                   onChange={(e) => setVTarget(formatNumberInput(e.target.value))}
                   placeholder="5,000"
-                  className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)] font-num tabular-nums"
+                  className="w-full rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)] font-num tabular-nums"
                 />
               </div>
 
@@ -2056,14 +2054,14 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsVentureModalOpen(false)}
-                  className="rounded-lg px-4 py-2 border border-[var(--ger-border)] text-[var(--ger-ink-secondary)] text-sm hover:bg-[var(--ger-hover)] cursor-pointer"
+                  className="inline-flex h-9 items-center rounded-xl px-4 border border-[var(--ger-border)] text-[var(--ger-ink-secondary)] text-sm hover:bg-[var(--ger-hover)] cursor-pointer"
                 >
                   {isMn ? 'Болих' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
                   disabled={processing}
-                  className="rounded-lg px-4 py-2 bg-[var(--ger-btn-bg)] text-[var(--ger-btn-text)] text-sm font-semibold hover:bg-[var(--ger-btn-hover)] disabled:opacity-50 cursor-pointer"
+                  className="inline-flex h-9 items-center rounded-xl px-4 bg-[var(--ger-btn-bg)] text-[var(--ger-btn-text)] text-sm font-semibold hover:bg-[var(--ger-btn-hover)] disabled:opacity-50 cursor-pointer"
                 >
                   {processing ? (isMn ? 'Хадгалж байна...' : 'Saving...') : t.business.saveVentureBtn}
                 </button>
@@ -2075,10 +2073,10 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
 
       {/* Business Transaction Modal (Income / Expense — No Tax UI) */}
       {isEntryModalOpen && (
-        <div className="fixed inset-0 z-50 bg-[var(--ger-overlay)] flex items-center justify-center p-4 backdrop-blur-xs">
-          <div className="rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] w-full max-w-lg p-6 space-y-6 shadow-xl">
+        <div className="fixed inset-0 z-50 bg-[var(--ger-overlay)] flex items-center justify-center p-4 backdrop-blur-md">
+          <div className="rounded-2xl bg-[var(--ger-surface)] border border-[var(--ger-border-strong)] w-full max-w-lg p-6 space-y-6 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h2 className="text-xl font-semibold text-[var(--ger-ink)]">
+              <h2 className="font-display text-lg font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
                 {editingEntry
                   ? isMn
                     ? 'Бизнес гүйлгээ засах'
@@ -2099,11 +2097,11 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                 <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
                   {isMn ? 'Гүйлгээний төрөл' : 'Transaction Type'}
                 </label>
-                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)]">
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)]">
                   <button
                     type="button"
                     onClick={() => handleSwitchEntryModalType('income')}
-                    className={`rounded-md py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`rounded-lg py-2 text-xs font-semibold transition-colors cursor-pointer ${
                       entryType === 'income'
                         ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                         : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink)]'
@@ -2114,7 +2112,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSwitchEntryModalType('expense')}
-                    className={`rounded-md py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`rounded-lg py-2 text-xs font-semibold transition-colors cursor-pointer ${
                       entryType === 'expense'
                         ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                         : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink)]'
@@ -2132,7 +2130,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                 <select
                   value={entryVentureId}
                   onChange={(e) => setEntryVentureId(e.target.value)}
-                  className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
+                  className="w-full rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
                 >
                   <option value="">
                     {isMn ? 'Ерөнхий бизнес (Төсөл сонгоогүй)' : 'General Business (Unassigned)'}
@@ -2165,7 +2163,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                         : 'e.g., Website Design Retainer, Online Store Order'
                       : t.business.expenseNamePlaceholder
                   }
-                  className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
+                  className="w-full rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
                 />
               </div>
 
@@ -2181,7 +2179,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                     value={entryAmount}
                     onChange={(e) => setEntryAmount(formatNumberInput(e.target.value))}
                     placeholder="100,000"
-                    className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)] font-num tabular-nums"
+                    className="w-full rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)] font-num tabular-nums"
                   />
                 </div>
                 <div>
@@ -2191,7 +2189,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                   <select
                     value={entryCurrency}
                     onChange={(e) => setEntryCurrency(e.target.value as CurrencyCode)}
-                    className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
+                    className="w-full rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
                   >
                     <option value="USD">USD ($)</option>
                     <option value="MNT">MNT (₮)</option>
@@ -2209,7 +2207,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                   <select
                     value={entryCategory}
                     onChange={(e) => setEntryCategory(e.target.value as BusinessCategory)}
-                    className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
+                    className="w-full rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
                   >
                     {activeCategoryOptions.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -2264,7 +2262,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                         setEntryMirrorToLedger(false);
                       }
                     }}
-                    className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
+                    className="w-full rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
                   >
                     <option value="">
                       {isMn ? 'Данс холбохгүй' : 'No bank account linked'}
@@ -2312,13 +2310,13 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                         ? 'Нэмэлт тайлбар эсвэл лавлах мэдээлэл...'
                         : 'Optional reference or memo...'
                     }
-                    className="w-full rounded-lg bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
+                    className="w-full rounded-xl bg-[var(--ger-recessed)] border border-[var(--ger-border)] px-3 py-2 text-[var(--ger-ink)] text-sm focus:outline-none focus:border-[var(--ger-accent)]"
                   />
                 </div>
               </div>
 
               {entryAccountId ? (
-                <div className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)]/70 p-3.5">
+                <div className="rounded-xl bg-[var(--ger-recessed)]/75 p-3.5">
                   <label className="flex items-start gap-2.5 cursor-pointer">
                     <input
                       id="business-mirror-ledger"
@@ -2343,14 +2341,14 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsEntryModalOpen(false)}
-                  className="rounded-lg px-4 py-2 border border-[var(--ger-border)] text-[var(--ger-ink-secondary)] text-sm hover:bg-[var(--ger-hover)] cursor-pointer"
+                  className="inline-flex h-9 items-center rounded-xl px-4 border border-[var(--ger-border)] text-[var(--ger-ink-secondary)] text-sm hover:bg-[var(--ger-hover)] cursor-pointer"
                 >
                   {isMn ? 'Болих' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
                   disabled={processing}
-                  className="rounded-lg px-4 py-2 bg-[var(--ger-btn-bg)] text-[var(--ger-btn-text)] text-sm font-semibold hover:bg-[var(--ger-btn-hover)] disabled:opacity-50 cursor-pointer"
+                  className="inline-flex h-9 items-center rounded-xl px-4 bg-[var(--ger-btn-bg)] text-[var(--ger-btn-text)] text-sm font-semibold hover:bg-[var(--ger-btn-hover)] disabled:opacity-50 cursor-pointer"
                 >
                   {processing
                     ? isMn
@@ -2383,21 +2381,21 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
 
           return (
             <div
-              className="no-print fixed inset-0 z-50 bg-[var(--ger-overlay)] flex items-center justify-center p-4 backdrop-blur-xs"
+              className="no-print fixed inset-0 z-50 bg-[var(--ger-overlay)] flex items-center justify-center p-4 backdrop-blur-md"
               role="dialog"
               aria-modal="true"
               aria-labelledby="delete-venture-modal-title"
             >
-              <div className="rounded-xl bg-[var(--ger-surface)] border border-[var(--ger-border)] w-full max-w-lg p-6 space-y-5 shadow-xl">
+              <div className="rounded-2xl bg-[var(--ger-surface)] border border-[var(--ger-border-strong)] w-full max-w-lg p-6 space-y-5 shadow-2xl">
                 <div className="flex items-start justify-between gap-3 border-b border-[var(--ger-border)] pb-3">
                   <div className="flex items-start gap-3">
-                    <div className="rounded-lg bg-[var(--ger-negative)]/12 p-2 text-[var(--ger-negative)] shrink-0">
+                    <div className="rounded-xl bg-[var(--ger-negative)]/12 p-2 text-[var(--ger-negative)] shrink-0">
                       <AlertTriangle className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div>
                       <h2
                         id="delete-venture-modal-title"
-                        className="text-lg font-semibold text-[var(--ger-ink)]"
+                        className="font-display text-lg font-semibold tracking-[-0.015em] text-[var(--ger-ink)]"
                       >
                         {isMn
                           ? `Төсөл устгах: ${pendingDeleteVenture.name}`
@@ -2463,7 +2461,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                     type="button"
                     disabled={deletingVentureBusy}
                     onClick={() => setPendingDeleteVenture(null)}
-                    className="rounded-lg border border-[var(--ger-border)] px-4 py-2 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
+                    className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border)] px-4 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] cursor-pointer"
                   >
                     {isMn ? 'Болих' : 'Cancel'}
                   </button>

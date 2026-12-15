@@ -470,7 +470,7 @@ export function TransactionsView({
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--ger-ink)]">
+          <h1 className="font-display text-2xl sm:text-[26px] font-semibold tracking-[-0.025em] text-[var(--ger-ink)]">
             {t.title}
           </h1>
           <p className="mt-1 text-sm text-[var(--ger-muted)] font-num tabular-nums">
@@ -487,7 +487,7 @@ export function TransactionsView({
           <div
             role="group"
             aria-label={t.periodFilterLabel}
-            className="inline-flex rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
+            className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
           >
             {(
               [
@@ -505,7 +505,7 @@ export function TransactionsView({
                   type="button"
                   onClick={() => handleSelectPeriodScope(opt.id)}
                   aria-pressed={active}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`rounded-lg px-3 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                       : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -518,16 +518,16 @@ export function TransactionsView({
           </div>
 
           {periodScope !== 'all' ? (
-            <div className="inline-flex items-center rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)]">
+            <div className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)]">
               <button
                 type="button"
                 onClick={() => handleStepPeriod(-1)}
                 aria-label={periodScope === 'weekly' ? td.prevWeek : td.prevMonth}
-                className="p-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-l-lg transition-colors"
+                className="flex h-full items-center px-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-l-xl transition-colors"
               >
                 <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               </button>
-              <div className="px-3 py-1 text-center min-w-[148px] whitespace-nowrap font-num tabular-nums">
+              <div className="px-3 text-center min-w-[148px] whitespace-nowrap font-num tabular-nums leading-tight">
                 <div className="text-xs font-medium text-[var(--ger-ink)]">{activePeriodLabel}</div>
                 {periodDaysBadge ? (
                   <div className="text-[10px] text-[var(--ger-muted)]">{periodDaysBadge}</div>
@@ -537,7 +537,7 @@ export function TransactionsView({
                 type="button"
                 onClick={() => handleStepPeriod(1)}
                 aria-label={periodScope === 'weekly' ? td.nextWeek : td.nextMonth}
-                className="p-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-r-lg transition-colors"
+                className="flex h-full items-center px-2.5 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] rounded-r-xl transition-colors"
               >
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -548,7 +548,7 @@ export function TransactionsView({
             type="button"
             onClick={handleExportFilteredCsv}
             disabled={filtered.length === 0}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)] px-3 py-2 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] disabled:opacity-45 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] px-3 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] disabled:opacity-45 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{t.exportFilteredCsvBtn}</span>
@@ -558,7 +558,7 @@ export function TransactionsView({
             <button
               type="button"
               onClick={() => setCsvModalOpen(true)}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)] px-3 py-2 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] px-3 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Upload className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t.importCsvBtn}</span>
@@ -568,7 +568,7 @@ export function TransactionsView({
           <button
             type="button"
             onClick={onAddTransaction}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2.5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex h-9 items-center justify-center gap-2 rounded-xl bg-[var(--ger-btn-bg)] px-4 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{tAll.nav.addTransaction}</span>
@@ -579,7 +579,7 @@ export function TransactionsView({
       {/* Filter Bar */}
       <section
         aria-label={t.title}
-        className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-4 space-y-3 no-print"
+        className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-4 sm:p-5 space-y-3 no-print"
       >
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
           <div className="relative flex-1">
@@ -593,14 +593,14 @@ export function TransactionsView({
               value={filters.search}
               onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
               placeholder={t.searchPlaceholder}
-              className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] py-2 pl-9 pr-3 text-sm text-[var(--ger-ink)] placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
+              className="h-9 w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] pl-9 pr-3 text-sm text-[var(--ger-ink)] placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
             />
           </div>
 
           <div
             role="group"
             aria-label={tAll.txModal.typeLabel}
-            className="inline-flex rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1 shrink-0 overflow-x-auto"
+            className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1 shrink-0 overflow-x-auto"
           >
             {(['all', 'expense', 'income', 'transfer'] as Array<'all' | TransactionType>).map(
               (txType) => {
@@ -610,7 +610,7 @@ export function TransactionsView({
                     key={txType}
                     type="button"
                     onClick={() => setFilters((f) => ({ ...f, type: txType }))}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    className={`rounded-lg px-3 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
                       active
                         ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                         : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -633,7 +633,7 @@ export function TransactionsView({
               id="filter-category"
               value={filters.categoryId}
               onChange={(e) => setFilters((f) => ({ ...f, categoryId: e.target.value }))}
-              className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-xs text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+              className="h-9 w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 text-xs text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
             >
               <option value="">{t.allCategories}</option>
               <option value="transfer">{t.transfersOption}</option>
@@ -653,7 +653,7 @@ export function TransactionsView({
               id="filter-account"
               value={filters.accountId}
               onChange={(e) => setFilters((f) => ({ ...f, accountId: e.target.value }))}
-              className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-xs text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+              className="h-9 w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 text-xs text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
             >
               <option value="">{t.allAccounts}</option>
               {accounts.map((a) => (
@@ -672,7 +672,7 @@ export function TransactionsView({
               <div
                 role="group"
                 aria-label={t.fromDate}
-                className="inline-flex rounded-md border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-0.5"
+                className="inline-flex rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-0.5"
               >
                 {(['on', 'from'] as const).map((mode) => {
                   const active = dateMatchMode === mode;
@@ -682,7 +682,7 @@ export function TransactionsView({
                       type="button"
                       onClick={() => setFilters((f) => ({ ...f, dateMatchMode: mode }))}
                       aria-pressed={active}
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
                         active
                           ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                           : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -715,7 +715,7 @@ export function TransactionsView({
                   onClick={handleResetFilters}
                   aria-label={t.resetFilters}
                   title={t.resetFilters}
-                  className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-2 text-[var(--ger-muted)] hover:text-[var(--ger-ink)] transition-colors shrink-0 cursor-pointer"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] text-[var(--ger-muted)] hover:text-[var(--ger-ink)] transition-colors shrink-0 cursor-pointer"
                 >
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -726,7 +726,7 @@ export function TransactionsView({
       </section>
 
       {/* Ledger Content */}
-      <section className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] overflow-hidden">
+      <section className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] overflow-hidden">
         {filtered.length === 0 ? (
           <div className="px-6 py-14 text-center">
             <p className="text-sm font-medium text-[var(--ger-ink-secondary)]">
@@ -739,7 +739,7 @@ export function TransactionsView({
               <button
                 type="button"
                 onClick={onAddTransaction}
-                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)]"
+                className="mt-4 inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--ger-btn-bg)] px-4 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)]"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{tAll.dashboard.logFirstTransaction}</span>
@@ -748,7 +748,7 @@ export function TransactionsView({
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="mt-4 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 py-2 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
+                className="mt-4 inline-flex h-9 items-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
               >
                 {t.clearFilters}
               </button>
@@ -995,20 +995,20 @@ export function TransactionsView({
       {/* Bank Statement CSV Import Wizard Modal */}
       {csvModalOpen && onImportTransactionsBatch && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 no-print"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md no-print"
           style={{ backgroundColor: 'var(--ger-overlay)' }}
           role="dialog"
           aria-modal="true"
           aria-labelledby="csv-import-title"
         >
-          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] shadow-2xl">
-            <div className="flex items-start justify-between border-b border-[var(--ger-border)] px-5 py-4">
+          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-2xl border border-[var(--ger-border-strong)] bg-[var(--ger-surface)] shadow-2xl">
+            <div className="flex items-start justify-between border-b border-[var(--ger-border)] px-6 py-4">
               <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--ger-accent)]/15 text-[var(--ger-accent)]">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--ger-recessed)] text-[var(--ger-accent)]">
                   <FileSpreadsheet className="h-4.5 w-4.5" aria-hidden="true" />
                 </div>
                 <div>
-                  <h2 id="csv-import-title" className="text-base font-semibold text-[var(--ger-ink)]">
+                  <h2 id="csv-import-title" className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
                     {t.csvModalTitle}
                   </h2>
                   <p className="text-xs text-[var(--ger-muted)]">{t.csvModalSubtitle}</p>
@@ -1019,13 +1019,13 @@ export function TransactionsView({
                 disabled={importingCsv}
                 onClick={() => setCsvModalOpen(false)}
                 aria-label={tAll.confirm.cancel}
-                className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
+                className="rounded-xl p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+            <div className="flex-1 overflow-y-auto p-6 space-y-5">
               {/* Upload / Paste + Target Account */}
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <div className="md:col-span-2 space-y-2">
@@ -1052,7 +1052,7 @@ export function TransactionsView({
                       <button
                         type="button"
                         onClick={() => csvFileInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-1.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors cursor-pointer"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors cursor-pointer"
                       >
                         <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>{t.csvUploadFileBtn}</span>
@@ -1065,7 +1065,7 @@ export function TransactionsView({
                     value={csvRawText}
                     onChange={(e) => handleLoadCsvText(e.target.value)}
                     placeholder={t.csvPastePlaceholder}
-                    className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-xs text-[var(--ger-ink)] font-mono placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
+                    className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-xs text-[var(--ger-ink)] font-mono placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
                   />
                 </div>
 
@@ -1081,7 +1081,7 @@ export function TransactionsView({
                       id="csv-target-account"
                       value={resolvedCsvAccountId}
                       onChange={(e) => setCsvAccountId(e.target.value)}
-                      className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-xs text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+                      className="h-9 w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 text-xs text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
                     >
                       {activeAccounts.map((acc) => (
                         <option key={acc.id} value={acc.id}>
@@ -1109,11 +1109,11 @@ export function TransactionsView({
                         )
                       }
                       placeholder={t.endingBalancePlaceholder}
-                      className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-xs text-[var(--ger-ink)] font-num tabular-nums placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
+                      className="h-9 w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 text-xs text-[var(--ger-ink)] font-num tabular-nums placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
                     />
                   </div>
 
-                  <label className="flex items-center gap-2 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-xs text-[var(--ger-ink-secondary)] cursor-pointer">
+                  <label className="flex items-center gap-2 rounded-xl bg-[var(--ger-recessed)]/75 px-3 py-2.5 text-xs text-[var(--ger-ink-secondary)] cursor-pointer">
                     <input
                       type="checkbox"
                       checked={csvSkipDuplicates}
@@ -1127,7 +1127,7 @@ export function TransactionsView({
 
               {/* Column Mapping */}
               {parsedCsv.headers.length > 0 && (
-                <div className="grid grid-cols-2 gap-3 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-3 sm:grid-cols-4 lg:grid-cols-7">
+                <div className="grid grid-cols-2 gap-3 rounded-xl bg-[var(--ger-recessed)]/75 p-3.5 sm:grid-cols-4 lg:grid-cols-7">
                   {(
                     [
                       { key: 'dateCol', label: t.csvMapDate, allowNone: false },
@@ -1151,7 +1151,7 @@ export function TransactionsView({
                             [field.key]: Number(e.target.value),
                           }))
                         }
-                        className="w-full rounded-md border border-[var(--ger-border)] bg-[var(--ger-surface)] px-2 py-1.5 text-xs text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+                        className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)] px-2 py-1.5 text-xs text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
                       >
                         {field.allowNone ? <option value={-1}>{t.csvNoneColumn}</option> : null}
                         {parsedCsv.headers.map((header, idx) => (
@@ -1252,25 +1252,25 @@ export function TransactionsView({
                                     {row.merchant}
                                   </span>
                                   {!row.valid ? (
-                                    <span className="shrink-0 rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-negative)]">
-                                      {t.csvInvalidBadge}
+                                    <span className="shrink-0 text-[10px] font-medium text-[var(--ger-negative)]">
+                                      · {t.csvInvalidBadge}
                                     </span>
                                   ) : row.isDuplicate ? (
-                                    <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-500">
-                                      {t.csvDuplicateBadge}
+                                    <span className="shrink-0 text-[10px] font-medium text-[var(--ger-warning)]">
+                                      · {t.csvDuplicateBadge}
                                     </span>
                                   ) : null}
                                   {row.valid && row.matchReason === 'recurring' ? (
-                                    <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-accent)]">
-                                      {t.matchRecurringBadge}
+                                    <span className="shrink-0 text-[10px] font-medium text-[var(--ger-accent)]">
+                                      · {t.matchRecurringBadge}
                                     </span>
                                   ) : row.valid && row.matchReason === 'loan' ? (
-                                    <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-accent)]">
-                                      {t.matchLoanBadge}
+                                    <span className="shrink-0 text-[10px] font-medium text-[var(--ger-accent)]">
+                                      · {t.matchLoanBadge}
                                     </span>
                                   ) : row.valid && row.type === 'transfer' && row.matchReason === 'transfer' ? (
-                                    <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-positive)]">
-                                      {t.matchTransferBadge}
+                                    <span className="shrink-0 text-[10px] font-medium text-[var(--ger-positive)]">
+                                      · {t.matchTransferBadge}
                                     </span>
                                   ) : null}
                                 </div>
@@ -1358,12 +1358,12 @@ export function TransactionsView({
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-3 border-t border-[var(--ger-border)] px-5 py-3.5">
+            <div className="flex items-center justify-end gap-3 border-t border-[var(--ger-border)] px-6 py-4">
               <button
                 type="button"
                 disabled={importingCsv}
                 onClick={() => setCsvModalOpen(false)}
-                className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 py-2 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
+                className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
               >
                 {tAll.confirm.cancel}
               </button>
@@ -1371,7 +1371,7 @@ export function TransactionsView({
                 type="button"
                 disabled={importingCsv || readyRows.length === 0 || !resolvedCsvAccountId}
                 onClick={() => void handleConfirmCsvImport()}
-                className="inline-flex items-center gap-2 rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] disabled:opacity-45 disabled:pointer-events-none transition-colors cursor-pointer"
+                className="inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--ger-btn-bg)] px-4 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] disabled:opacity-45 disabled:pointer-events-none transition-colors cursor-pointer"
               >
                 <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>

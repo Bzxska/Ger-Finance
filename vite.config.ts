@@ -19,8 +19,8 @@ export default defineConfig(() => {
           short_name: 'Ger Finance',
           description:
             'Bilingual English & Mongolian personal finance tracker with atomic multi-currency accounts, budgets, subscriptions, goals, loans, and business cash flow.',
-          theme_color: '#0B0D14',
-          background_color: '#0B0D14',
+          theme_color: '#030305',
+          background_color: '#030305',
           display: 'standalone',
           start_url: './',
           scope: './',
@@ -92,11 +92,15 @@ export default defineConfig(() => {
       },
     },
     server: {
+      allowedHosts: true as const,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+    },
+    preview: {
+      allowedHosts: true as const,
     },
   };
 });

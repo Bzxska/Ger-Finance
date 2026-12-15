@@ -502,7 +502,7 @@ export function AccountsSettingsView({
     <div className="space-y-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--ger-ink)]">
+          <h1 className="font-display text-2xl sm:text-[26px] font-semibold tracking-[-0.025em] text-[var(--ger-ink)]">
             {t.title}
           </h1>
           <p className="mt-1 text-sm text-[var(--ger-muted)]">{t.subtitle}</p>
@@ -510,7 +510,7 @@ export function AccountsSettingsView({
         <button
           type="button"
           onClick={openCreateAccount}
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2.5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex h-9 items-center justify-center gap-2 rounded-xl bg-[var(--ger-btn-bg)] px-4 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{t.newAccount}</span>
@@ -520,8 +520,8 @@ export function AccountsSettingsView({
       {/* Archived Accounts */}
       {archivedAccounts.length > 0 ? (
         <section className="space-y-3">
-          <h2 className="text-sm font-semibold text-[var(--ger-muted)]">{t.archivedAccounts}</h2>
-          <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] divide-y divide-[var(--ger-border)]">
+          <h2 className="font-display text-sm font-semibold text-[var(--ger-muted)]">{t.archivedAccounts}</h2>
+          <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] divide-y divide-[var(--ger-border)]">
             {archivedAccounts.map((acc) => {
               const isRevealed = revealedAccIds.has(acc.id);
               const hasAccNumber = Boolean(acc.accountNumber && acc.accountNumber.trim());
@@ -584,11 +584,11 @@ export function AccountsSettingsView({
 
       {/* Mongolian Bank Accounts & Numbers + Categories */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Mongolian Bank Accounts & Numbers (similar to Categories) */}
-        <section className="lg:col-span-6 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-4">
+        {/* Mongolian Bank Accounts & Numbers */}
+        <section className="lg:col-span-6 rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-3 border-b border-[var(--ger-border)] pb-4">
             <div>
-              <h2 className="text-base font-semibold text-[var(--ger-ink)]">
+              <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
                 {t.bankDirectoryTitle}
               </h2>
               <p className="mt-0.5 text-xs text-[var(--ger-muted)]">
@@ -598,7 +598,7 @@ export function AccountsSettingsView({
             <button
               type="button"
               onClick={openCreateMongolianBankAccount}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] whitespace-nowrap shrink-0"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t.addBankAccountBtn}</span>
@@ -618,7 +618,7 @@ export function AccountsSettingsView({
               return (
                 <div
                   key={`bank-dir-${acc.id}`}
-                  className="flex flex-col gap-2 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3.5 py-2.5 text-xs"
+                  className="flex flex-col gap-2 rounded-xl bg-[var(--ger-recessed)]/75 px-3.5 py-3 text-xs"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -628,16 +628,16 @@ export function AccountsSettingsView({
                         aria-hidden="true"
                       />
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                           <span className="truncate font-semibold text-[var(--ger-ink)]">
                             {acc.name}
                           </span>
-                          <span className="rounded border border-[var(--ger-border)] bg-[var(--ger-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-muted)] shrink-0">
-                            {accCur}
+                          <span className="text-[11px] font-medium text-[var(--ger-muted)] shrink-0">
+                            · {accCur}
                           </span>
                           {acc.type === 'virtual_card' ? (
-                            <span className="rounded border border-[var(--ger-accent)]/35 bg-[var(--ger-accent)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ger-accent)] shrink-0">
-                              {localizeAccountType(acc.type, language)}
+                            <span className="text-[11px] font-medium text-[var(--ger-accent)] shrink-0">
+                              · {localizeAccountType(acc.type, language)}
                             </span>
                           ) : null}
                         </div>
@@ -647,10 +647,10 @@ export function AccountsSettingsView({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0">
                       {hasNumber ? (
                         <>
-                          <span className="rounded border border-[var(--ger-border)] bg-[var(--ger-surface)] px-2 py-1 font-num tabular-nums font-medium text-[var(--ger-ink)]">
+                          <span className="px-1.5 font-num tabular-nums font-medium text-[var(--ger-ink-secondary)]">
                             {acc.accountNumber}
                           </span>
                           <button
@@ -658,7 +658,7 @@ export function AccountsSettingsView({
                             onClick={() => void handleCopyAccountNumber(acc)}
                             aria-label={t.copyAccountNumber}
                             title={t.copyAccountNumber}
-                            className="rounded-md p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
+                            className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
                           >
                             {isCopied ? (
                               <Check className="h-3.5 w-3.5 text-[var(--ger-positive)]" aria-hidden="true" />
@@ -671,7 +671,7 @@ export function AccountsSettingsView({
                         <button
                           type="button"
                           onClick={() => openEditAccount(acc)}
-                          className="rounded-md border border-dashed border-[var(--ger-border)] bg-[var(--ger-surface)] px-2 py-1 text-[11px] font-medium text-[var(--ger-muted)] hover:border-[var(--ger-accent)] hover:text-[var(--ger-ink)] transition-colors"
+                          className="rounded-lg border border-dashed border-[var(--ger-border)] bg-[var(--ger-surface)]/70 px-2.5 py-1 text-[11px] font-medium text-[var(--ger-muted)] hover:border-[var(--ger-accent)] hover:text-[var(--ger-ink)] transition-colors"
                         >
                           {t.setBankAndNumberBtn}
                         </button>
@@ -681,7 +681,7 @@ export function AccountsSettingsView({
                         onClick={() => openEditAccount(acc)}
                         aria-label={`${tAll.transactions.editBtn} ${acc.name}`}
                         title={tAll.transactions.editBtn}
-                        className="rounded-md p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
+                        className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -689,9 +689,9 @@ export function AccountsSettingsView({
                         <button
                           type="button"
                           onClick={() => onToggleArchiveAccount(acc)}
-                          aria-label={`Archive ${acc.name}`}
-                          title={`Archive ${acc.name}`}
-                          className="rounded-md p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-warning)] transition-colors"
+                          aria-label={language === 'mn' ? `Архивлах: ${acc.name}` : `Archive ${acc.name}`}
+                          title={language === 'mn' ? `Архивлах: ${acc.name}` : `Archive ${acc.name}`}
+                          className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-warning)] transition-colors"
                         >
                           <Archive className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -738,10 +738,10 @@ export function AccountsSettingsView({
         </section>
 
         {/* Categories */}
-        <section className="lg:col-span-6 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-4">
+        <section className="lg:col-span-6 rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-3 border-b border-[var(--ger-border)] pb-4">
             <div>
-              <h2 className="text-base font-semibold text-[var(--ger-ink)]">{t.categoriesTitle}</h2>
+              <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">{t.categoriesTitle}</h2>
               <p className="mt-0.5 text-xs text-[var(--ger-muted)]">
                 {t.categoriesCount(categories.length)}
               </p>
@@ -749,18 +749,18 @@ export function AccountsSettingsView({
             <button
               type="button"
               onClick={openCreateCategoryModal}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] whitespace-nowrap shrink-0"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t.addCategory}</span>
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto pr-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
             {categories.map((cat) => (
               <div
                 key={cat.id}
-                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-xs"
+                className="flex items-center justify-between gap-2 rounded-xl bg-[var(--ger-recessed)]/75 px-3 py-2.5 text-xs"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
@@ -805,9 +805,9 @@ export function AccountsSettingsView({
         </section>
 
         {/* Currency, Language, Theme & Data Portability */}
-        <section className="lg:col-span-12 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-5">
+        <section className="lg:col-span-12 rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 space-y-5">
           <div className="border-b border-[var(--ger-border)] pb-4">
-            <h2 className="text-base font-semibold text-[var(--ger-ink)]">
+            <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
               {t.workspaceTitle}
             </h2>
             <p className="mt-0.5 text-xs text-[var(--ger-muted)]">
@@ -827,7 +827,7 @@ export function AccountsSettingsView({
                 id="settings-currency-select"
                 value={currency}
                 onChange={(e) => onChangeCurrency(e.target.value as CurrencyCode)}
-                className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+                className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
               >
                 {CURRENCIES.map((c) => (
                   <option key={c.code} value={c.code}>
@@ -844,13 +844,13 @@ export function AccountsSettingsView({
               <div
                 role="group"
                 aria-label={t.preferredLanguage}
-                className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
+                className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
               >
                 <button
                   type="button"
                   onClick={() => onChangeLanguage('en')}
                   aria-pressed={language === 'en'}
-                  className={`rounded-md py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                     language === 'en'
                       ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                       : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -862,7 +862,7 @@ export function AccountsSettingsView({
                   type="button"
                   onClick={() => onChangeLanguage('mn')}
                   aria-pressed={language === 'mn'}
-                  className={`rounded-md py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                     language === 'mn'
                       ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                       : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -882,13 +882,13 @@ export function AccountsSettingsView({
               <div
                 role="group"
                 aria-label={t.preferredTheme}
-                className="grid grid-cols-3 gap-1 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
+                className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
               >
                 <button
                   type="button"
                   onClick={() => onChangeTheme('dark')}
                   aria-pressed={theme === 'dark'}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-md py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                     theme === 'dark'
                       ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                       : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -901,7 +901,7 @@ export function AccountsSettingsView({
                   type="button"
                   onClick={() => onChangeTheme('light')}
                   aria-pressed={theme === 'light'}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-md py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                     theme === 'light'
                       ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                       : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -914,7 +914,7 @@ export function AccountsSettingsView({
                   type="button"
                   onClick={() => onChangeTheme('glass')}
                   aria-pressed={theme === 'glass'}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-md py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                     theme === 'glass'
                       ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                       : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -937,7 +937,7 @@ export function AccountsSettingsView({
                 id="settings-payday-select"
                 value={String(paydayDay)}
                 onChange={(e) => onChangePaydayDay(Number(e.target.value))}
-                className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-sm text-[var(--ger-ink)] font-num tabular-nums focus:border-[var(--ger-accent)] focus:outline-none"
+                className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-sm text-[var(--ger-ink)] font-num tabular-nums focus:border-[var(--ger-accent)] focus:outline-none"
               >
                 {Array.from({ length: 31 }, (_, idx) => idx + 1).map((dayNum) => (
                   <option key={dayNum} value={String(dayNum)}>
@@ -1109,15 +1109,15 @@ export function AccountsSettingsView({
       {/* Create / Edit Account Modal */}
       {accountModalOpen ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
           style={{ backgroundColor: 'var(--ger-overlay)' }}
           role="dialog"
           aria-modal="true"
           aria-labelledby="account-modal-title"
         >
-          <div className="w-full max-w-md rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-6 max-h-[92vh] overflow-y-auto">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--ger-border-strong)] bg-[var(--ger-surface)] p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[var(--ger-border)] pb-4">
-              <h2 id="account-modal-title" className="text-lg font-semibold text-[var(--ger-ink)]">
+              <h2 id="account-modal-title" className="font-display text-lg font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
                 {editingAccount ? t.editAccountTitle : t.createAccountTitle}
               </h2>
               <button
@@ -1125,7 +1125,7 @@ export function AccountsSettingsView({
                 onClick={() => setAccountModalOpen(false)}
                 disabled={savingAcc}
                 aria-label={tAll.txModal.cancel}
-                className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
+                className="rounded-xl p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -1146,14 +1146,14 @@ export function AccountsSettingsView({
                   value={accName}
                   onChange={(e) => setAccName(e.target.value)}
                   placeholder={t.accountNamePlaceholder}
-                  className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
+                  className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
                 />
                 {accErrors.name ? (
                   <p className="mt-1 text-xs text-[var(--ger-negative)]">{accErrors.name}</p>
                 ) : null}
               </div>
 
-              <div className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)]/70 p-3.5 space-y-3">
+              <div className="rounded-xl bg-[var(--ger-recessed)]/75 p-3.5 space-y-3">
                 <div>
                   <span className="block text-xs font-medium text-[var(--ger-muted)] mb-2">
                     {t.bankLabel}
@@ -1352,14 +1352,14 @@ export function AccountsSettingsView({
                   type="button"
                   onClick={() => setAccountModalOpen(false)}
                   disabled={savingAcc}
-                  className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 py-2 text-sm font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
+                  className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
                 >
                   {tAll.txModal.cancel}
                 </button>
                 <button
                   type="submit"
                   disabled={savingAcc}
-                  className="rounded-lg bg-[var(--ger-btn-bg)] px-5 py-2 text-sm font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] disabled:opacity-60"
+                  className="inline-flex h-9 items-center rounded-xl bg-[var(--ger-btn-bg)] px-5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] disabled:opacity-60"
                 >
                   {savingAcc
                     ? tAll.txModal.saving
@@ -1376,15 +1376,15 @@ export function AccountsSettingsView({
       {/* Create / Edit Category Modal */}
       {catModalOpen ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
           style={{ backgroundColor: 'var(--ger-overlay)' }}
           role="dialog"
           aria-modal="true"
           aria-labelledby="cat-modal-title"
         >
-          <div className="w-full max-w-md rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-6">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--ger-border-strong)] bg-[var(--ger-surface)] p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[var(--ger-border)] pb-4">
-              <h2 id="cat-modal-title" className="text-lg font-semibold text-[var(--ger-ink)]">
+              <h2 id="cat-modal-title" className="font-display text-lg font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
                 {editingCategory ? t.editCategoryTitle : t.newCategoryTitle}
               </h2>
               <button
@@ -1395,7 +1395,7 @@ export function AccountsSettingsView({
                 }}
                 disabled={savingCat}
                 aria-label={tAll.txModal.cancel}
-                className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
+                className="rounded-xl p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -1472,14 +1472,14 @@ export function AccountsSettingsView({
                   type="button"
                   onClick={() => setCatModalOpen(false)}
                   disabled={savingCat}
-                  className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 py-2 text-sm font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
+                  className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
                 >
                   {tAll.txModal.cancel}
                 </button>
                 <button
                   type="submit"
                   disabled={savingCat}
-                  className="rounded-lg bg-[var(--ger-btn-bg)] px-5 py-2 text-sm font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] disabled:opacity-60"
+                  className="inline-flex h-9 items-center rounded-xl bg-[var(--ger-btn-bg)] px-5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] disabled:opacity-60"
                 >
                   {savingCat
                     ? t.creating
@@ -1515,17 +1515,17 @@ export function AccountsSettingsView({
 
           return (
             <div
-              className="fixed inset-0 z-50 flex items-center justify-center p-4"
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
               style={{ backgroundColor: 'var(--ger-overlay)' }}
               role="dialog"
               aria-modal="true"
               aria-labelledby="delete-cat-modal-title"
             >
-              <div className="w-full max-w-md rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-6 space-y-4">
+              <div className="w-full max-w-md rounded-2xl border border-[var(--ger-border-strong)] bg-[var(--ger-surface)] p-6 space-y-4 shadow-2xl">
                 <div className="flex items-center justify-between border-b border-[var(--ger-border)] pb-3">
                   <h2
                     id="delete-cat-modal-title"
-                    className="text-lg font-semibold text-[var(--ger-ink)]"
+                    className="font-display text-lg font-semibold tracking-[-0.015em] text-[var(--ger-ink)]"
                   >
                     {t.deleteCategoryTitle}
                   </h2>
@@ -1534,7 +1534,7 @@ export function AccountsSettingsView({
                     onClick={() => !deletingCatBusy && setDeletingCategory(null)}
                     disabled={deletingCatBusy}
                     aria-label={tAll.txModal.cancel}
-                    className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
+                    className="rounded-xl p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -1560,7 +1560,7 @@ export function AccountsSettingsView({
                     id="reassign-cat-select"
                     value={replacementCatId}
                     onChange={(e) => setReplacementCatId(e.target.value)}
-                    className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+                    className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
                   >
                     {replacementOptions.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1576,7 +1576,7 @@ export function AccountsSettingsView({
                     type="button"
                     onClick={() => setDeletingCategory(null)}
                     disabled={deletingCatBusy}
-                    className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 py-2 text-sm font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
+                    className="inline-flex h-9 items-center rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
                   >
                     {tAll.txModal.cancel}
                   </button>
@@ -1584,7 +1584,7 @@ export function AccountsSettingsView({
                     type="button"
                     onClick={() => void handleConfirmDeleteCategory()}
                     disabled={deletingCatBusy || !replacementCatId}
-                    className="rounded-lg bg-[var(--ger-negative)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex h-9 items-center rounded-xl bg-[var(--ger-negative)] px-4 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
                   >
                     {deletingCatBusy ? t.deleting : t.confirmDeleteCategoryBtn}
                   </button>

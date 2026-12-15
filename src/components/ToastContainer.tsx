@@ -32,7 +32,7 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
           <div
             key={toast.id}
             role="status"
-            className="pointer-events-auto flex items-start gap-3 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)] px-3.5 py-2.5 text-sm text-[var(--ger-ink-secondary)] shadow-md"
+            className="pointer-events-auto flex items-start gap-3 rounded-xl border border-[var(--ger-border-strong)] bg-[var(--ger-surface)] px-4 py-3 text-sm text-[var(--ger-ink-secondary)] shadow-xl"
           >
             <Icon className={`h-4 w-4 shrink-0 mt-0.5 ${iconColor}`} aria-hidden="true" />
             <div className="flex-1 min-w-0">

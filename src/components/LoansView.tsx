@@ -260,18 +260,20 @@ export function LoansView({
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--ger-ink)]">
+          <h1 className="font-display text-2xl sm:text-[26px] font-semibold tracking-[-0.025em] text-[var(--ger-ink)]">
             {tg.tabLoans}
           </h1>
           <p className="mt-1 text-sm text-[var(--ger-muted)]">
-            Track mortgages, auto loans, debt payoff schedules, and interest rates
+            {language === 'mn'
+              ? 'Ипотек, авто болон хувийн зээлийн үлдэгдэл, төлөлтийн хуваарийг хянах'
+              : 'Track mortgages, auto loans, debt payoff schedules, and interest rates'}
           </p>
         </div>
 
         <button
           type="button"
           onClick={openCreateLoan}
-          className="inline-flex items-center gap-2 rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2.5 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--ger-btn-bg)] px-4 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{tg.newLoanBtn}</span>
@@ -280,14 +282,14 @@ export function LoansView({
 
       {/* KPI Cards */}
       <section aria-label={tg.tabLoans} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <p className="text-xs font-medium text-[var(--ger-muted)]">{tg.kpiRemainingDebt}</p>
           <p className="mt-2 text-2xl font-semibold text-[var(--ger-negative)] font-num tabular-nums tracking-tight">
             {formatCurrency(totalRemainingDebt, currency)}
           </p>
         </div>
 
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <p className="text-xs font-medium text-[var(--ger-muted)]">{tg.kpiMonthlyDebtService}</p>
           <p className="mt-2 text-2xl font-semibold text-[var(--ger-ink-secondary)] font-num tabular-nums tracking-tight">
             {formatCurrency(totalMonthlyDebtService, currency)}
@@ -296,14 +298,14 @@ export function LoansView({
       </section>
 
       {loans.length === 0 ? (
-        <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] px-6 py-14 text-center">
+        <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] px-6 py-14 text-center">
           <Landmark className="mx-auto h-7 w-7 text-[var(--ger-subtle)]" aria-hidden="true" />
           <p className="mt-3 text-sm font-medium text-[var(--ger-ink-secondary)]">{tg.noLoansTitle}</p>
           <p className="mx-auto mt-1 max-w-md text-xs text-[var(--ger-muted)]">{tg.noLoansHint}</p>
           <button
             type="button"
             onClick={openCreateLoan}
-            className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[var(--ger-btn-bg)] px-4 py-2 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)]"
+            className="mt-4 inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--ger-btn-bg)] px-4 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{tg.createFirstLoan}</span>
@@ -345,7 +347,7 @@ export function LoansView({
               return (
                 <div
                   key={loan.id}
-                  className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 space-y-4"
+                  className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 space-y-4"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -356,7 +358,7 @@ export function LoansView({
                             aria-hidden="true"
                           />
                         ) : null}
-                        <h2 className="truncate text-base font-semibold text-[var(--ger-ink)]">
+                        <h2 className="font-display truncate text-base font-semibold text-[var(--ger-ink)]">
                           {loan.name}
                         </h2>
                       </div>
@@ -517,7 +519,7 @@ export function LoansView({
                       <button
                         type="button"
                         onClick={() => openPaymentModal(loan)}
-                        className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3.5 py-2 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:border-[var(--ger-accent)]/50 transition-colors whitespace-nowrap"
+                        className="h-8 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3.5 text-xs font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] hover:border-[var(--ger-border-strong)] transition-colors whitespace-nowrap cursor-pointer"
                       >
                         {tg.recordPaymentBtn}
                       </button>
@@ -533,15 +535,15 @@ export function LoansView({
       {/* Loan Modal */}
       {loanModalOpen ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
           style={{ backgroundColor: 'var(--ger-overlay)' }}
           role="dialog"
           aria-modal="true"
           aria-labelledby="loan-modal-title"
         >
-          <div className="w-full max-w-lg rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-6 max-h-[92vh] overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl border border-[var(--ger-border-strong)] bg-[var(--ger-surface)] p-6 max-h-[92vh] overflow-y-auto shadow-2xl">
             <div className="flex items-center justify-between border-b border-[var(--ger-border)] pb-4">
-              <h2 id="loan-modal-title" className="text-lg font-semibold text-[var(--ger-ink)]">
+              <h2 id="loan-modal-title" className="font-display text-lg font-semibold text-[var(--ger-ink)]">
                 {editingLoan ? tg.loanModalEdit : tg.loanModalCreate}
               </h2>
               <button
@@ -549,7 +551,7 @@ export function LoansView({
                 onClick={() => setLoanModalOpen(false)}
                 disabled={savingLoan}
                 aria-label={tAll.txModal.cancel}
-                className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
+                className="rounded-xl p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -842,14 +844,14 @@ export function LoansView({
                   type="button"
                   onClick={() => setLoanModalOpen(false)}
                   disabled={savingLoan}
-                  className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 py-2 text-sm font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
+                  className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 py-2 text-sm font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
                 >
                   {tAll.txModal.cancel}
                 </button>
                 <button
                   type="submit"
                   disabled={savingLoan}
-                  className="rounded-lg bg-[var(--ger-btn-bg)] px-5 py-2 text-sm font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] disabled:opacity-60"
+                  className="rounded-xl bg-[var(--ger-btn-bg)] px-5 py-2 text-sm font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] disabled:opacity-60"
                 >
                   {savingLoan ? tAll.txModal.saving : tg.saveLoanBtn}
                 </button>
@@ -862,18 +864,18 @@ export function LoansView({
       {/* Record Loan Payment Modal */}
       {paymentLoan ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
           style={{ backgroundColor: 'var(--ger-overlay)' }}
           role="dialog"
           aria-modal="true"
           aria-labelledby="loan-payment-modal-title"
         >
-          <div className="w-full max-w-md rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-6">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--ger-border-strong)] bg-[var(--ger-surface)] p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[var(--ger-border)] pb-4">
               <div>
                 <h2
                   id="loan-payment-modal-title"
-                  className="text-lg font-semibold text-[var(--ger-ink)]"
+                  className="font-display text-lg font-semibold text-[var(--ger-ink)]"
                 >
                   {tg.loanPaymentModalTitle}
                 </h2>
@@ -884,7 +886,7 @@ export function LoansView({
                 onClick={() => setPaymentLoan(null)}
                 disabled={savingPayment}
                 aria-label={tAll.txModal.cancel}
-                className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
+                className="rounded-xl p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -1007,14 +1009,14 @@ export function LoansView({
                   type="button"
                   onClick={() => setPaymentLoan(null)}
                   disabled={savingPayment}
-                  className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 py-2 text-sm font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
+                  className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 py-2 text-sm font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]"
                 >
                   {tAll.txModal.cancel}
                 </button>
                 <button
                   type="submit"
                   disabled={savingPayment}
-                  className="rounded-lg bg-[var(--ger-btn-bg)] px-5 py-2 text-sm font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] disabled:opacity-60"
+                  className="rounded-xl bg-[var(--ger-btn-bg)] px-5 py-2 text-sm font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] disabled:opacity-60"
                 >
                   {savingPayment ? tAll.txModal.saving : tg.confirmLoanPaymentBtn}
                 </button>

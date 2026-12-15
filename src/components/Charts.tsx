@@ -50,8 +50,8 @@ function IncomeExpenseTooltip({
   const t = getTranslations(language).dashboard;
 
   return (
-    <div className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)] px-3.5 py-2.5 text-xs shadow-md">
-      <p className="font-semibold text-[var(--ger-ink)] mb-1.5">{point.label}</p>
+    <div className="rounded-xl border border-[var(--ger-border-strong)] bg-[var(--ger-surface)] backdrop-blur-xl px-3.5 py-2.5 text-xs shadow-2xl">
+      <p className="font-display font-semibold text-[var(--ger-ink)] mb-1.5">{point.label}</p>
       <div className="space-y-1 font-num tabular-nums">
         <div className="flex items-center justify-between gap-4">
           <span className="inline-flex items-center gap-1.5 text-[var(--ger-muted)]">
@@ -110,10 +110,10 @@ export function IncomeExpenseBarChart({
           : t.trailing6Months;
 
   return (
-    <div className="h-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 flex flex-col justify-between">
+    <div className="h-full rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 flex flex-col justify-between">
       <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
         <div>
-          <h2 className="text-base font-semibold text-[var(--ger-ink)]">
+          <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
             {t.incomeVsExpenses}
           </h2>
           <p className="mt-0.5 text-xs text-[var(--ger-muted)]">
@@ -237,9 +237,9 @@ export function CategoryDonutChart({
     : null;
 
   return (
-    <div className="h-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 flex flex-col space-y-4">
+    <div className="h-full rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 flex flex-col space-y-4">
       <div>
-        <h2 className="text-base font-semibold text-[var(--ger-ink)]">
+        <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
           {t.spendingBreakdown}
         </h2>
         <p className="mt-0.5 text-xs text-[var(--ger-muted)]">
@@ -360,27 +360,27 @@ interface DonutSlice {
 }
 
 const ACCOUNT_DONUT_PALETTE = [
-  '#10B981', // Khan Bank Emerald
-  '#6366F1', // Golomt Indigo
+  '#34D399', // Khan Bank Emerald
+  '#818CF8', // Golomt Indigo
   '#38BDF8', // TDB Sky
-  '#F59E0B', // XacBank Amber
-  '#3B82F6', // State Bank Blue
-  '#EC4899', // M Bank Pink
-  '#A855F7', // Purple
-  '#14B8A6', // Teal
+  '#FBBF24', // XacBank Amber
+  '#60A5FA', // State Bank Blue
+  '#F472B6', // M Bank Rose
+  '#A78BFA', // Bogd Violet
+  '#2DD4BF', // Capitron Teal
 ];
 
 function getBankAccentColor(bankName: string | undefined, index: number): string {
   if (bankName) {
     const lower = bankName.toLowerCase();
-    if (lower.includes('khan') || lower.includes('хаан')) return '#10B981';
-    if (lower.includes('golomt') || lower.includes('голомт')) return '#6366F1';
+    if (lower.includes('khan') || lower.includes('хаан')) return '#34D399';
+    if (lower.includes('golomt') || lower.includes('голомт')) return '#818CF8';
     if (lower.includes('tdb') || lower.includes('худалдаа')) return '#38BDF8';
-    if (lower.includes('xac') || lower.includes('хас')) return '#F59E0B';
-    if (lower.includes('state') || lower.includes('төрийн')) return '#3B82F6';
-    if (lower.includes('m bank') || lower.includes('м банк')) return '#EC4899';
-    if (lower.includes('bogd') || lower.includes('богд')) return '#A855F7';
-    if (lower.includes('capitron') || lower.includes('капитрон')) return '#14B8A6';
+    if (lower.includes('xac') || lower.includes('хас')) return '#FBBF24';
+    if (lower.includes('state') || lower.includes('төрийн')) return '#60A5FA';
+    if (lower.includes('m bank') || lower.includes('м банк')) return '#F472B6';
+    if (lower.includes('bogd') || lower.includes('богд')) return '#A78BFA';
+    if (lower.includes('capitron') || lower.includes('капитрон')) return '#2DD4BF';
   }
   return ACCOUNT_DONUT_PALETTE[index % ACCOUNT_DONUT_PALETTE.length];
 }
@@ -432,7 +432,7 @@ function MiniInteractiveDonut({
   const activeSegment = segments.find((s) => s.id === hoveredId) ?? null;
 
   return (
-    <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)]/50 p-3.5 flex flex-col justify-between">
+    <div className="flex flex-col justify-between py-4 first:pt-0 last:pb-0 sm:py-0 sm:first:pr-5 sm:last:pl-5">
       <div>
         <div className="flex items-center justify-between gap-1.5">
           <h3 className="text-xs font-semibold text-[var(--ger-ink)] truncate">{title}</h3>
@@ -615,10 +615,10 @@ export function MultiDonutOverviewCard({
   const totalAssets = activeAccounts.reduce((sum, a) => sum + a.amount, 0);
 
   return (
-    <div className="h-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 flex flex-col space-y-4">
+    <div className="h-full rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 flex flex-col space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-[var(--ger-ink)]">
+          <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
             {isMn ? 'Санхүүгийн бүтэц ба хуваарилалт' : 'Financial Structure & Allocation'}
           </h2>
           <p className="mt-0.5 text-xs text-[var(--ger-muted)]">
@@ -629,7 +629,7 @@ export function MultiDonutOverviewCard({
         </div>
       </div>
 
-      <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="mt-1 grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--ger-border)]">
         <MiniInteractiveDonut
           title={isMn ? '1. Зардлын задаргаа' : '1. Spending Breakdown'}
           subtitle={isMn ? 'Ангиллаарх зарцуулалт' : 'By category distribution'}

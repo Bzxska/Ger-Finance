@@ -252,15 +252,15 @@ export function TransactionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
       style={{ backgroundColor: 'var(--ger-overlay)' }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="tx-modal-title"
     >
-      <div className="w-full max-w-lg rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-6 max-h-[92vh] overflow-y-auto">
+      <div className="w-full max-w-lg rounded-2xl border border-[var(--ger-border-strong)] bg-[var(--ger-surface)] p-6 max-h-[92vh] overflow-y-auto shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--ger-border)] pb-4">
-          <h2 id="tx-modal-title" className="text-lg font-semibold text-[var(--ger-ink)]">
+          <h2 id="tx-modal-title" className="font-display text-lg font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
             {editingTx ? t.txModal.editTitle : t.txModal.newTitle}
           </h2>
           <button
@@ -268,7 +268,7 @@ export function TransactionModal({
             onClick={onClose}
             disabled={saving}
             aria-label={t.txModal.cancel}
-            className="rounded-lg p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
+            className="rounded-xl p-1.5 text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] transition-colors"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -280,7 +280,7 @@ export function TransactionModal({
             <span className="block text-xs font-medium text-[var(--ger-muted)] mb-2">
               {t.txModal.typeLabel}
             </span>
-            <div className="grid grid-cols-3 gap-1 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1">
+            <div className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1">
               {(['expense', 'income', 'transfer'] as TransactionType[]).map((txType) => {
                 const active = type === txType;
                 return (
@@ -288,7 +288,7 @@ export function TransactionModal({
                     key={txType}
                     type="button"
                     onClick={() => handleTypeChange(txType)}
-                    className={`rounded-md py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                    className={`rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                       active
                         ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                         : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -320,7 +320,7 @@ export function TransactionModal({
                   value={amountRaw}
                   onChange={(e) => setAmountRaw(formatNumberInput(e.target.value))}
                   placeholder={currencyMeta.decimals === 0 ? '0' : '0.00'}
-                  className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] py-2.5 pl-9 pr-3 text-sm text-[var(--ger-ink)] font-num tabular-nums placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
+                  className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] py-2.5 pl-9 pr-3 text-sm text-[var(--ger-ink)] font-num tabular-nums placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
                 />
               </div>
               {errors.amount ? (
@@ -385,7 +385,7 @@ export function TransactionModal({
                     ? t.txModal.incomePlaceholder
                     : t.txModal.expensePlaceholder
               }
-              className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
+              className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
             />
             {errors.merchant ? (
               <p className="mt-1 text-xs text-[var(--ger-negative)]">{errors.merchant}</p>
@@ -405,7 +405,7 @@ export function TransactionModal({
                 id="tx-account"
                 value={accountId}
                 onChange={(e) => setAccountId(e.target.value)}
-                className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+                className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
               >
                 <option value="">{t.txModal.selectAccount}</option>
                 {activeAccounts.map((acc) => {
@@ -435,7 +435,7 @@ export function TransactionModal({
                   id="tx-to-account"
                   value={toAccountId}
                   onChange={(e) => handleDestinationChange(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+                  className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
                 >
                   <option value="">{t.txModal.selectDestination}</option>
                   {activeAccounts
@@ -517,7 +517,7 @@ export function TransactionModal({
             </div>
 
             {isCustomCategory ? (
-              <div className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-3.5 space-y-3">
+              <div className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-3.5 space-y-3">
                 <div>
                   <input
                     id="tx-custom-cat-name"
@@ -526,7 +526,7 @@ export function TransactionModal({
                     value={customCategoryName}
                     onChange={(e) => setCustomCategoryName(e.target.value)}
                     placeholder={t.txModal.customCategoryPlaceholder}
-                    className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)] px-3 py-2 text-sm text-[var(--ger-ink)] placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
+                    className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-surface)] px-3 py-2 text-sm text-[var(--ger-ink)] placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none"
                   />
                   {errors.customCategoryName ? (
                     <p className="mt-1 text-xs text-[var(--ger-negative)]">
@@ -563,7 +563,7 @@ export function TransactionModal({
                   id="tx-category"
                   value={categoryId}
                   onChange={(e) => setCategoryId(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
+                  className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2.5 text-sm text-[var(--ger-ink)] focus:border-[var(--ger-accent)] focus:outline-none"
                 >
                   {type === 'transfer' && !isOutgoingTransfer ? (
                     <option value="transfer">{t.txModal.uncategorizedTransferOption}</option>
@@ -597,7 +597,7 @@ export function TransactionModal({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder={t.txModal.notesPlaceholder}
-              className="w-full rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-sm text-[var(--ger-ink)] placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none resize-none"
+              className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-sm text-[var(--ger-ink)] placeholder:text-[var(--ger-subtle)] focus:border-[var(--ger-accent)] focus:outline-none resize-none"
             />
             {errors.notes ? (
               <p className="mt-1 text-xs text-[var(--ger-negative)]">{errors.notes}</p>
@@ -609,14 +609,14 @@ export function TransactionModal({
               type="button"
               onClick={onClose}
               disabled={saving}
-              className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 py-2 text-sm font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] transition-colors whitespace-nowrap shrink-0"
+              className="rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-4 py-2 text-sm font-medium text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)] transition-colors whitespace-nowrap shrink-0"
             >
               {t.txModal.cancel}
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-[var(--ger-btn-bg)] px-5 py-2 text-sm font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+              className="rounded-xl bg-[var(--ger-btn-bg)] px-5 py-2 text-sm font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
             >
               {saving
                 ? t.txModal.saving
