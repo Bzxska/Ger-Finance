@@ -121,22 +121,7 @@ export function SidebarLayout({
 
   return (
     <div className="relative min-h-screen bg-[var(--ger-canvas)] text-[var(--ger-ink-secondary)] flex flex-col lg:flex-row">
-      {/* Unified atmospheric backdrop matching Login Screen */}
-      {theme === 'dark' ? (
-        <div
-          aria-hidden="true"
-          className="no-print pointer-events-none fixed inset-0 z-0 overflow-hidden"
-        >
-          <div
-            className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-[0.22]"
-            style={{
-              backgroundImage: `url('${import.meta.env.BASE_URL}assets/aistudio/Cloudy_background___14_Nov_2026__2.06_pm_efd65788.png')`,
-            }}
-          />
-          <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[1100px] h-[480px] bg-gradient-to-b from-white/[0.06] via-white/[0.02] to-transparent rounded-full blur-3xl" />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/75" />
-        </div>
-      ) : theme === 'light' ? (
+      {theme === 'light' ? (
         <div
           aria-hidden="true"
           className="no-print pointer-events-none fixed inset-0 z-0 overflow-hidden"

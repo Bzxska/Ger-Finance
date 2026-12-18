@@ -111,10 +111,7 @@
 
   html.dark body {
     background-color: var(--ger-canvas);
-    background-image:
-      radial-gradient(ellipse 75% 40% at 55% -6%, rgba(255, 255, 255, 0.045), transparent),
-      linear-gradient(180deg, #050508 0%, #020204 100%);
-    background-attachment: fixed;
+    background-image: none;
     min-height: 100vh;
   }
 
