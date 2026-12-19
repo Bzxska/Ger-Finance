@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -8,22 +10,32 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { CurrencyCode, DashboardPeriodMode, LanguageCode } from '../types/finance';
+import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  Landmark,
+  Plus,
+} from 'lucide-react';
+import {
+  Account,
+  CurrencyCode,
+  DashboardPeriodMode,
+  ExchangeRatesMap,
+  LanguageCode,
+  TransactionInput,
+} from '../types/finance';
 import {
   CategoryBreakdownItem,
   MonthlySeriesPoint,
+  convertCurrency,
   formatCompactTick,
   formatCurrency,
+  maskAccountNumber,
 } from '../utils/finance';
-import { getTranslations } from '../utils/i18n';
-
-interface IncomeExpenseBarChartProps {
-  data: MonthlySeriesPoint[];
-  currency: CurrencyCode;
-  language: LanguageCode;
-  periodMode?: DashboardPeriodMode;
-  selectedYearLabel?: string;
-}
+import { getTranslations, localizeAccountType } from '../utils/i18n';
 
 interface CustomTooltipPayloadItem {
   payload?: MonthlySeriesPoint;
@@ -36,8 +48,7 @@ interface IncomeExpenseTooltipProps {
   language: LanguageCode;
 }
 
-
-function IncomeExpenseTooltip({
+function CashFlowTooltip({
   active,
   payload,
   currency,
@@ -53,25 +64,25 @@ function IncomeExpenseTooltip({
     <div className="rounded-xl border border-[var(--ger-border-strong)] bg-[var(--ger-surface)] backdrop-blur-xl px-3.5 py-2.5 text-xs shadow-2xl">
       <p className="font-display font-semibold text-[var(--ger-ink)] mb-1.5">{point.label}</p>
       <div className="space-y-1 font-num tabular-nums">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center justify-between gap-5">
           <span className="inline-flex items-center gap-1.5 text-[var(--ger-muted)]">
-            <span className="h-2 w-2 rounded-xs bg-[var(--ger-accent)]" aria-hidden="true" />
+            <span className="h-2 w-2 rounded-full bg-[var(--ger-accent)]" aria-hidden="true" />
             <span>{t.incomeLabel}</span>
           </span>
           <span className="font-medium text-[var(--ger-accent)]">
             {formatCurrency(point.income, currency)}
           </span>
         </div>
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center justify-between gap-5">
           <span className="inline-flex items-center gap-1.5 text-[var(--ger-muted)]">
-            <span className="h-2 w-2 rounded-xs bg-[var(--ger-negative)]" aria-hidden="true" />
+            <span className="h-2 w-2 rounded-full bg-[var(--ger-negative)]" aria-hidden="true" />
             <span>{t.expensesLabel}</span>
           </span>
           <span className="font-medium text-[var(--ger-negative)]">
             {formatCurrency(point.expenses, currency)}
           </span>
         </div>
-        <div className="flex items-center justify-between gap-4 border-t border-[var(--ger-border)] pt-1 mt-1">
+        <div className="flex items-center justify-between gap-5 border-t border-[var(--ger-border)] pt-1.5 mt-1.5">
           <span className="text-[var(--ger-muted)]">
             {language === 'mn' ? 'Цэвэр' : 'Net'}
           </span>
@@ -90,13 +101,34 @@ function IncomeExpenseTooltip({
   );
 }
 
-export function IncomeExpenseBarChart({
+interface CashFlowAreaChartProps {
+  data: MonthlySeriesPoint[];
+  currency: CurrencyCode;
+  language: LanguageCode;
+  periodMode: DashboardPeriodMode;
+  selectedYearLabel: string;
+  headlineAmount: number;
+  headlineLabel: string;
+  deltaSlot?: React.ReactNode;
+  hideBalances?: boolean;
+  compact?: boolean;
+}
+
+export function CashFlowAreaChart({
   data,
   currency,
   language,
-  periodMode = 'monthly',
-  selectedYearLabel = '',
-}: IncomeExpenseBarChartProps) {
+  periodMode,
+  selectedYearLabel,
+  headlineAmount,
+  headlineLabel,
+  deltaSlot,
+  hideBalances = false,
+  compact = false,
+}: CashFlowAreaChartProps) {
+  const uid = useId().replace(/:/g, '');
+  const incomeGradId = `ger-inc-${uid}`;
+  const expenseGradId = `ger-exp-${uid}`;
   const t = getTranslations(language).dashboard;
   const hasAnyData = data.some((d) => d.income > 0 || d.expenses > 0);
 
@@ -109,43 +141,73 @@ export function IncomeExpenseBarChart({
           ? t.allTimeHistory
           : t.trailing6Months;
 
+  const formatVal = (val: number, opts?: { showSign?: boolean }) =>
+    hideBalances ? '••••••' : formatCurrency(val, currency, opts);
+
   return (
-    <div className="h-full rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 flex flex-col justify-between">
-      <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-        <div>
-          <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
-            {t.incomeVsExpenses}
-          </h2>
-          <p className="mt-0.5 text-xs text-[var(--ger-muted)]">
-            {chartSubtitle}
-          </p>
+    <div className="relative overflow-hidden h-full rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 flex flex-col justify-between">
+      {/* Soft theme-aware studio light sheen */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-20 left-1/4 h-44 w-72 rounded-full blur-3xl"
+        style={{ backgroundColor: 'var(--ger-card-glow)' }}
+      />
+
+      <div className="relative flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-4">
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-[var(--ger-muted)]">{headlineLabel}</p>
+          <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
+            <span
+              className={`font-display text-2xl sm:text-[26px] font-semibold font-num tabular-nums tracking-tight ${
+                headlineAmount >= 0 ? 'text-[var(--ger-ink)]' : 'text-[var(--ger-negative)]'
+              }`}
+            >
+              {formatVal(headlineAmount, { showSign: true })}
+            </span>
+            {deltaSlot}
+          </div>
+          <p className="mt-1 text-xs text-[var(--ger-muted)]">{chartSubtitle}</p>
         </div>
 
-        <div className="flex items-center gap-4 text-xs text-[var(--ger-muted)]">
+        <div className="flex items-center gap-4 text-xs text-[var(--ger-muted)] shrink-0 pt-0.5">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-xs bg-[var(--ger-accent)]" aria-hidden="true" />
+            <span className="h-2 w-2 rounded-full bg-[var(--ger-accent)]" aria-hidden="true" />
             <span>{t.incomeLabel}</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-xs bg-[var(--ger-negative)]/85" aria-hidden="true" />
+            <span
+              className="h-0.5 w-3.5 rounded-full bg-[var(--ger-negative)]"
+              aria-hidden="true"
+            />
             <span>{t.expensesLabel}</span>
           </span>
         </div>
       </div>
 
       {!hasAnyData ? (
-        <div className="flex h-60 items-center justify-center rounded-lg border border-dashed border-[var(--ger-border)] bg-[var(--ger-recessed)]/60 px-4 text-center">
-          <p className="text-sm text-[var(--ger-muted)]">{t.noChartData}</p>
+        <div
+          className={`relative flex ${compact ? 'h-48' : 'h-60'} items-center justify-center rounded-xl border border-dashed border-[var(--ger-border)] bg-[var(--ger-recessed)]/50 px-4 text-center`}
+        >
+          <p className="text-xs sm:text-sm text-[var(--ger-muted)] max-w-xs">{t.noChartData}</p>
         </div>
       ) : (
-        <div className="h-60 w-full min-w-0" role="img" aria-label={t.incomeVsExpenses}>
-          <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={220}>
-            <BarChart
-              data={data}
-              margin={{ top: 10, right: 8, left: -8, bottom: 0 }}
-              barGap={6}
-              barCategoryGap="24%"
-            >
+        <div
+          className={`relative ${compact ? 'h-52' : 'h-64'} w-full min-w-0`}
+          role="img"
+          aria-label={t.cashFlowTrendTitle}
+        >
+          <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={compact ? 196 : 240}>
+            <AreaChart data={data} margin={{ top: 10, right: 8, left: -12, bottom: 0 }}>
+              <defs>
+                <linearGradient id={incomeGradId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--ger-accent)" stopOpacity={0.34} />
+                  <stop offset="88%" stopColor="var(--ger-accent)" stopOpacity={0.02} />
+                </linearGradient>
+                <linearGradient id={expenseGradId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--ger-negative)" stopOpacity={0.18} />
+                  <stop offset="90%" stopColor="var(--ger-negative)" stopOpacity={0.01} />
+                </linearGradient>
+              </defs>
               <CartesianGrid
                 vertical={false}
                 stroke="var(--ger-border)"
@@ -153,16 +215,16 @@ export function IncomeExpenseBarChart({
               />
               <XAxis
                 dataKey="label"
-                axisLine={{ stroke: 'var(--ger-border)' }}
-                tickLine={false}
-                tick={{ fill: 'var(--ger-muted)', fontSize: 11 }}
-                dy={6}
-              />
-              <YAxis
-                width={68}
                 axisLine={false}
                 tickLine={false}
-                tickFormatter={formatCompactTick}
+                tick={{ fill: 'var(--ger-muted)', fontSize: 11 }}
+                dy={8}
+              />
+              <YAxis
+                width={64}
+                axisLine={false}
+                tickLine={false}
+                tickFormatter={(v) => (hideBalances ? '' : formatCompactTick(v))}
                 tick={{
                   fill: 'var(--ger-muted)',
                   fontSize: 10,
@@ -170,27 +232,46 @@ export function IncomeExpenseBarChart({
                 }}
               />
               <Tooltip
-                cursor={{ fill: 'var(--ger-hover)', opacity: 0.45 }}
-                content={<IncomeExpenseTooltip currency={currency} language={language} />}
+                cursor={{
+                  stroke: 'var(--ger-accent)',
+                  strokeWidth: 1,
+                  strokeDasharray: '3 3',
+                  strokeOpacity: 0.65,
+                }}
+                content={<CashFlowTooltip currency={currency} language={language} />}
               />
-              <Bar
+              <Area
+                type="monotone"
                 dataKey="income"
                 name={t.incomeLabel}
-                fill="var(--ger-accent)"
-                radius={[4, 4, 0, 0]}
-                maxBarSize={24}
+                stroke="var(--ger-accent)"
+                strokeWidth={2.4}
+                fill={`url(#${incomeGradId})`}
+                activeDot={{
+                  r: 5,
+                  fill: 'var(--ger-accent)',
+                  stroke: 'var(--ger-surface)',
+                  strokeWidth: 2,
+                }}
                 isAnimationActive={false}
               />
-              <Bar
+              <Area
+                type="monotone"
                 dataKey="expenses"
                 name={t.expensesLabel}
-                fill="var(--ger-negative)"
-                fillOpacity={0.88}
-                radius={[4, 4, 0, 0]}
-                maxBarSize={24}
+                stroke="var(--ger-negative)"
+                strokeWidth={2}
+                strokeDasharray="5 4"
+                fill={`url(#${expenseGradId})`}
+                activeDot={{
+                  r: 4.5,
+                  fill: 'var(--ger-negative)',
+                  stroke: 'var(--ger-surface)',
+                  strokeWidth: 2,
+                }}
                 isAnimationActive={false}
               />
-            </BarChart>
+            </AreaChart>
           </ResponsiveContainer>
         </div>
       )}
@@ -198,34 +279,333 @@ export function IncomeExpenseBarChart({
   );
 }
 
-interface CategoryDonutChartProps {
-  items: CategoryBreakdownItem[];
+interface AccountCardsDeckProps {
+  accounts: Account[];
   currency: CurrencyCode;
-  monthLabel: string;
+  exchangeRates: ExchangeRatesMap;
   language: LanguageCode;
+  hideBalances?: boolean;
+  onQuickAdd: (prefill?: Partial<TransactionInput>) => void;
+  onManageAccounts: () => void;
 }
 
-export function CategoryDonutChart({
+interface BankCardSurface {
+  gradient: string;
+  glow: string;
+  border: string;
+}
+
+function getBankCardSurface(bankName?: string): BankCardSurface {
+  const lower = (bankName || '').toLowerCase();
+  if (lower.includes('khan') || lower.includes('хаан')) {
+    return {
+      gradient: 'from-[#1B2221] via-[#131717] to-[#0B0D0E]',
+      glow: 'rgba(52, 211, 153, 0.55)',
+      border: 'border-white/15',
+    };
+  }
+  if (lower.includes('golomt') || lower.includes('голомт')) {
+    return {
+      gradient: 'from-[#1E1E28] via-[#14141B] to-[#0B0B0F]',
+      glow: 'rgba(161, 161, 170, 0.55)',
+      border: 'border-white/15',
+    };
+  }
+  if (lower.includes('tdb') || lower.includes('худалдаа')) {
+    return {
+      gradient: 'from-[#1B2026] via-[#13161B] to-[#0B0D10]',
+      glow: 'rgba(228, 228, 231, 0.50)',
+      border: 'border-white/15',
+    };
+  }
+  if (lower.includes('xac') || lower.includes('хас')) {
+    return {
+      gradient: 'from-[#24201B] via-[#171513] to-[#0E0D0C]',
+      glow: 'rgba(251, 191, 36, 0.45)',
+      border: 'border-white/15',
+    };
+  }
+  if (lower.includes('state') || lower.includes('төрийн')) {
+    return {
+      gradient: 'from-[#1D2026] via-[#14161A] to-[#0C0D10]',
+      glow: 'rgba(212, 212, 216, 0.50)',
+      border: 'border-white/15',
+    };
+  }
+  if (lower.includes('m bank') || lower.includes('м банк')) {
+    return {
+      gradient: 'from-[#241B22] via-[#171317] to-[#0E0B0E]',
+      glow: 'rgba(244, 114, 182, 0.45)',
+      border: 'border-white/15',
+    };
+  }
+  return {
+    gradient: 'from-[#23232A] via-[#16161B] to-[#0C0C10]',
+    glow: 'rgba(255, 255, 255, 0.42)',
+    border: 'border-white/16',
+  };
+}
+
+export function AccountCardsDeck({
+  accounts,
+  currency,
+  exchangeRates,
+  language,
+  hideBalances = false,
+  onQuickAdd,
+  onManageAccounts,
+}: AccountCardsDeckProps) {
+  const activeAccounts = accounts.filter((a) => !a.archived);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const tAll = getTranslations(language);
+  const t = tAll.dashboard;
+
+  const safeIndex =
+    activeAccounts.length > 0 ? Math.min(selectedIndex, activeAccounts.length - 1) : 0;
+  const currentAccount = activeAccounts[safeIndex] ?? null;
+
+  const handleStep = (delta: number) => {
+    if (activeAccounts.length <= 1) return;
+    setSelectedIndex((prev) => (prev + delta + activeAccounts.length) % activeAccounts.length);
+  };
+
+  const accCur = currentAccount?.currency ?? currency;
+  const showApprox = Boolean(currentAccount && accCur !== currency);
+  const convertedBalance = currentAccount
+    ? convertCurrency(currentAccount.balance, accCur, currency, exchangeRates)
+    : 0;
+  const cardSurface = getBankCardSurface(currentAccount?.bankName);
+
+  return (
+    <div className="h-full rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 flex flex-col justify-between gap-4">
+      {/* Header */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-baseline gap-2 min-w-0">
+          <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)] truncate">
+            {t.myAccountsTitle}
+          </h2>
+          <span className="text-xs text-[var(--ger-muted)] font-num tabular-nums shrink-0">
+            {activeAccounts.length}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={onManageAccounts}
+          className="text-xs font-medium text-[var(--ger-accent)] hover:text-[var(--ger-accent-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          {t.manageAccountsAction}
+        </button>
+      </div>
+
+      {/* Luminous Satin Metallic Account Card */}
+      {currentAccount ? (
+        <div className="space-y-3">
+          <div
+            className={`relative overflow-hidden rounded-2xl border ${cardSurface.border} bg-gradient-to-br ${cardSurface.gradient} p-5 text-white shadow-[0_14px_30px_-14px_rgba(2,6,23,0.65)]`}
+          >
+            {/* Soft directional studio light reflection */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-12 -right-10 h-44 w-44 rounded-full opacity-[0.28] blur-2xl"
+              style={{ backgroundColor: cardSurface.glow }}
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent"
+            />
+
+            <div className="relative flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-slate-300/85 truncate">
+                  {currentAccount.bankName || localizeAccountType(currentAccount.type, language)}
+                </p>
+                <p className="mt-0.5 font-display text-sm font-semibold text-white truncate">
+                  {currentAccount.name}
+                </p>
+              </div>
+              {/* Subtle metallic EMV chip accent + currency */}
+              <div className="flex items-center gap-2 shrink-0">
+                <span
+                  aria-hidden="true"
+                  className="h-5 w-7 rounded-md border border-white/20 bg-gradient-to-br from-white/25 to-white/5"
+                />
+                <span className="text-[11px] font-medium tracking-wider text-slate-300 font-num">
+                  {accCur}
+                </span>
+              </div>
+            </div>
+
+            <div className="relative mt-6">
+              <p className="text-[26px] leading-none font-semibold font-num tabular-nums tracking-tight text-white truncate">
+                {hideBalances ? '••••••' : formatCurrency(currentAccount.balance, accCur)}
+              </p>
+              {showApprox ? (
+                <p className="mt-1.5 text-[11px] text-slate-300/80 font-num tabular-nums">
+                  {hideBalances
+                    ? '••••'
+                    : tAll.accounts.convertedApprox(formatCurrency(convertedBalance, currency))}
+                </p>
+              ) : (
+                <p className="mt-1.5 text-[11px] text-slate-300/70">
+                  {localizeAccountType(currentAccount.type, language)}
+                </p>
+              )}
+            </div>
+
+            <div className="relative mt-5 flex items-center justify-between gap-2 pt-3 border-t border-white/12 text-[11px] text-slate-300/85 font-num tabular-nums">
+              <span className="truncate">
+                {currentAccount.accountNumber
+                  ? maskAccountNumber(currentAccount.accountNumber)
+                  : `•••• ${currentAccount.id.slice(-4).toUpperCase()}`}
+              </span>
+              {activeAccounts.length > 1 ? (
+                <span>
+                  {safeIndex + 1} / {activeAccounts.length}
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Account Switcher Controls (when >1 active account) */}
+          {activeAccounts.length > 1 ? (
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <button
+                type="button"
+                onClick={() => handleStep(-1)}
+                aria-label="Previous account"
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                {activeAccounts.map((acc, idx) => (
+                  <button
+                    key={acc.id}
+                    type="button"
+                    onClick={() => setSelectedIndex(idx)}
+                    aria-label={acc.name}
+                    aria-pressed={idx === safeIndex}
+                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                      idx === safeIndex
+                        ? 'w-5 bg-[var(--ger-accent)]'
+                        : 'w-1.5 bg-[var(--ger-border-strong)] hover:bg-[var(--ger-muted)]'
+                    }`}
+                  />
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleStep(1)}
+                aria-label="Next account"
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] text-[var(--ger-muted)] hover:text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] transition-colors cursor-pointer"
+              >
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--ger-border)] bg-[var(--ger-recessed)]/50 p-6 text-center">
+          <Landmark className="h-5 w-5 text-[var(--ger-muted)] mb-2" aria-hidden="true" />
+          <p className="text-xs text-[var(--ger-muted)]">{t.noAccountsYet}</p>
+          <button
+            type="button"
+            onClick={onManageAccounts}
+            className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--ger-btn-bg)] px-3 text-xs font-medium text-[var(--ger-btn-text)] cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t.manageAccountsAction}</span>
+          </button>
+        </div>
+      )}
+
+      {/* 3 Working Quick Actions bound to active account */}
+      <div className="grid grid-cols-3 gap-2 pt-1">
+        <button
+          type="button"
+          onClick={() =>
+            onQuickAdd({
+              type: 'expense',
+              accountId: currentAccount?.id,
+              currency: currentAccount?.currency,
+            })
+          }
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-2.5 text-xs font-medium text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] hover:border-[var(--ger-border-strong)] transition-colors whitespace-nowrap cursor-pointer"
+        >
+          <ArrowUpRight className="h-3.5 w-3.5 text-[var(--ger-negative)] shrink-0" aria-hidden="true" />
+          <span className="truncate">{t.quickExpenseBtn}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            onQuickAdd({
+              type: 'income',
+              accountId: currentAccount?.id,
+              currency: currentAccount?.currency,
+            })
+          }
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-2.5 text-xs font-medium text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] hover:border-[var(--ger-border-strong)] transition-colors whitespace-nowrap cursor-pointer"
+        >
+          <ArrowDownLeft className="h-3.5 w-3.5 text-[var(--ger-positive)] shrink-0" aria-hidden="true" />
+          <span className="truncate">{t.quickIncomeBtn}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            onQuickAdd({
+              type: 'transfer',
+              accountId: currentAccount?.id,
+              currency: currentAccount?.currency,
+            })
+          }
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-2.5 text-xs font-medium text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] hover:border-[var(--ger-border-strong)] transition-colors whitespace-nowrap cursor-pointer"
+        >
+          <ArrowLeftRight className="h-3.5 w-3.5 text-[var(--ger-muted)] shrink-0" aria-hidden="true" />
+          <span className="truncate">{t.quickTransferBtn}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+interface RefinedSpendingDonutProps {
+  items: CategoryBreakdownItem[];
+  currency: CurrencyCode;
+  periodLabel: string;
+  language: LanguageCode;
+  hideBalances?: boolean;
+  onSelectCategory?: (categoryId: string) => void;
+}
+
+export function RefinedSpendingDonut({
   items,
   currency,
-  monthLabel,
+  periodLabel,
   language,
-}: CategoryDonutChartProps) {
+  hideBalances = false,
+  onSelectCategory,
+}: RefinedSpendingDonutProps) {
   const [hoveredCat, setHoveredCat] = useState<string | null>(null);
   const t = getTranslations(language).dashboard;
   const totalSpent = items.reduce((sum, item) => sum + item.amount, 0);
 
-  const radius = 64;
-  const strokeWidth = 20;
+  const radius = 58;
+  const strokeWidth = 15;
   const circumference = 2 * Math.PI * radius;
 
   let cumulativeOffset = 0;
   const segments = items.map((item) => {
     const ratio = totalSpent > 0 ? item.amount / totalSpent : 0;
     const length = ratio * circumference;
+    const gap = items.length > 1 ? 2.5 : 0;
     const seg = {
       ...item,
-      dashArray: `${Math.max(0, length - 2)} ${circumference}`,
+      dashArray: `${Math.max(1, length - gap)} ${circumference}`,
       dashOffset: -cumulativeOffset,
     };
     cumulativeOffset += length;
@@ -236,432 +616,181 @@ export function CategoryDonutChart({
     ? items.find((i) => i.categoryId === hoveredCat) ?? null
     : null;
 
-  return (
-    <div className="h-full rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 flex flex-col space-y-4">
-      <div>
-        <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
-          {t.spendingBreakdown}
-        </h2>
-        <p className="mt-0.5 text-xs text-[var(--ger-muted)]">
-          {t.categoryDistFor(monthLabel)}
+  if (items.length === 0) {
+    return (
+      <div className="flex h-52 items-center justify-center rounded-xl border border-dashed border-[var(--ger-border)] bg-[var(--ger-recessed)]/50 px-4 text-center">
+        <p className="text-xs text-[var(--ger-muted)]">
+          {t.noExpensesForMonth(periodLabel)}
         </p>
       </div>
+    );
+  }
 
-      {items.length === 0 ? (
-        <div className="flex h-56 items-center justify-center rounded-lg border border-dashed border-[var(--ger-border)] bg-[var(--ger-recessed)]/60 px-4 text-center">
-          <p className="text-sm text-[var(--ger-muted)]">
-            {t.noExpensesForMonth(monthLabel)}
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
-          <div className="sm:col-span-5 flex items-center justify-center">
-            <div className="relative h-44 w-44">
-              <svg
-                viewBox="0 0 180 180"
-                className="h-full w-full -rotate-90"
-                role="img"
-                aria-label={`${t.spendingBreakdown}: ${formatCurrency(totalSpent, currency)}`}
-              >
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
+      <div className="sm:col-span-5 flex items-center justify-center">
+        <div className="relative h-40 w-40">
+          <svg
+            viewBox="0 0 156 156"
+            className="h-full w-full -rotate-90"
+            role="img"
+            aria-label={`${t.spendingBreakdown}: ${formatCurrency(totalSpent, currency)}`}
+          >
+            <circle
+              cx="78"
+              cy="78"
+              r={radius}
+              fill="none"
+              stroke="var(--ger-track)"
+              strokeWidth={strokeWidth}
+            />
+            {segments.map((seg) => {
+              const isFocused = hoveredCat === null || hoveredCat === seg.categoryId;
+              return (
                 <circle
-                  cx="90"
-                  cy="90"
+                  key={seg.categoryId}
+                  cx="78"
+                  cy="78"
                   r={radius}
                   fill="none"
-                  stroke="var(--ger-border)"
-                  strokeWidth={strokeWidth}
-                />
-                {segments.map((seg) => {
-                  const isFocused = hoveredCat === null || hoveredCat === seg.categoryId;
-                  return (
-                    <circle
-                      key={seg.categoryId}
-                      cx="90"
-                      cy="90"
-                      r={radius}
-                      fill="none"
-                      stroke={seg.color}
-                      strokeWidth={hoveredCat === seg.categoryId ? strokeWidth + 3 : strokeWidth}
-                      strokeDasharray={seg.dashArray}
-                      strokeDashoffset={seg.dashOffset}
-                      opacity={isFocused ? 1 : 0.3}
-                      className="transition-opacity duration-150 cursor-pointer"
-                      onMouseEnter={() => setHoveredCat(seg.categoryId)}
-                      onMouseLeave={() => setHoveredCat(null)}
-                    />
-                  );
-                })}
-              </svg>
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-                <span className="text-[11px] font-medium text-[var(--ger-muted)] truncate max-w-[100px]">
-                  {activeItem ? activeItem.name : t.totalSpent}
-                </span>
-                <span className="mt-0.5 text-sm font-semibold text-[var(--ger-ink)] font-num tabular-nums">
-                  {formatCurrency(activeItem ? activeItem.amount : totalSpent, currency)}
-                </span>
-                {activeItem ? (
-                  <span className="text-[11px] text-[var(--ger-accent)] font-num tabular-nums">
-                    {activeItem.sharePct.toFixed(1)}%
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          </div>
-
-          <div className="sm:col-span-7 space-y-1.5 max-h-56 overflow-y-auto pr-1">
-            {items.map((item) => {
-              const isActive = hoveredCat === item.categoryId;
-              return (
-                <button
-                  key={item.categoryId}
-                  type="button"
-                  onMouseEnter={() => setHoveredCat(item.categoryId)}
+                  stroke={seg.color}
+                  strokeWidth={hoveredCat === seg.categoryId ? strokeWidth + 3 : strokeWidth}
+                  strokeDasharray={seg.dashArray}
+                  strokeDashoffset={seg.dashOffset}
+                  opacity={isFocused ? 0.92 : 0.25}
+                  className="transition-all duration-150 cursor-pointer"
+                  onMouseEnter={() => setHoveredCat(seg.categoryId)}
                   onMouseLeave={() => setHoveredCat(null)}
-                  onFocus={() => setHoveredCat(item.categoryId)}
-                  onBlur={() => setHoveredCat(null)}
-                  className={`w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
-                    isActive
-                      ? 'bg-[var(--ger-hover)]'
-                      : 'hover:bg-[var(--ger-hover)]/70'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className="h-2.5 w-2.5 rounded-xs shrink-0"
-                      style={{ backgroundColor: item.color }}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate font-medium text-[var(--ger-ink-secondary)]">
-                      {item.name}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2.5 shrink-0 font-num tabular-nums">
-                    <span className="text-[var(--ger-muted)]">{item.sharePct.toFixed(0)}%</span>
-                    <span className="font-medium text-[var(--ger-ink)]">
-                      {formatCurrency(item.amount, currency)}
-                    </span>
-                  </div>
-                </button>
+                  onClick={() => onSelectCategory?.(seg.categoryId)}
+                />
               );
             })}
+          </svg>
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+            <span className="text-[10px] font-medium text-[var(--ger-muted)] truncate max-w-[92px]">
+              {activeItem ? activeItem.name : t.totalSpent}
+            </span>
+            <span className="mt-0.5 text-sm font-semibold text-[var(--ger-ink)] font-num tabular-nums truncate max-w-[100px]">
+              {hideBalances
+                ? '••••'
+                : formatCurrency(activeItem ? activeItem.amount : totalSpent, currency)}
+            </span>
+            {activeItem ? (
+              <span className="text-[10px] font-medium text-[var(--ger-muted)] font-num tabular-nums">
+                {activeItem.sharePct.toFixed(1)}%
+              </span>
+            ) : null}
           </div>
+        </div>
+      </div>
+
+      <div className="sm:col-span-7 space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+        {items.slice(0, 8).map((item) => {
+          const isActive = hoveredCat === item.categoryId;
+          return (
+            <button
+              key={item.categoryId}
+              type="button"
+              onMouseEnter={() => setHoveredCat(item.categoryId)}
+              onMouseLeave={() => setHoveredCat(null)}
+              onFocus={() => setHoveredCat(item.categoryId)}
+              onBlur={() => setHoveredCat(null)}
+              onClick={() => onSelectCategory?.(item.categoryId)}
+              className={`w-full rounded-lg px-2.5 py-2 text-left transition-colors ${
+                onSelectCategory ? 'cursor-pointer ' : ''
+              }${isActive ? 'bg-[var(--ger-hover)]' : 'hover:bg-[var(--ger-hover)]/60'}`}
+            >
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="h-2 w-2 rounded-full shrink-0"
+                    style={{ backgroundColor: item.color }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate font-medium text-[var(--ger-ink-secondary)]">
+                    {item.name}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 font-num tabular-nums">
+                  <span className="text-[11px] text-[var(--ger-muted)]">
+                    {item.sharePct.toFixed(0)}%
+                  </span>
+                  <span className="font-medium text-[var(--ger-ink)]">
+                    {hideBalances ? '••••' : formatCurrency(item.amount, currency)}
+                  </span>
+                </div>
+              </div>
+              <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[var(--ger-track)]">
+                <div
+                  className="h-full rounded-full transition-all duration-200"
+                  style={{
+                    width: `${Math.min(100, Math.max(2, item.sharePct))}%`,
+                    backgroundColor: item.color,
+                    opacity: isActive || hoveredCat === null ? 0.88 : 0.35,
+                  }}
+                />
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* Legacy exports preserved for compatibility */
+interface IncomeExpenseBarChartProps {
+  data: MonthlySeriesPoint[];
+  currency: CurrencyCode;
+  language: LanguageCode;
+  periodMode?: DashboardPeriodMode;
+  selectedYearLabel?: string;
+}
+
+export function IncomeExpenseBarChart({
+  data,
+  currency,
+  language,
+  periodMode = 'monthly',
+  selectedYearLabel = '',
+}: IncomeExpenseBarChartProps) {
+  const t = getTranslations(language).dashboard;
+  const hasAnyData = data.some((d) => d.income > 0 || d.expenses > 0);
+  const chartSubtitle =
+    periodMode === 'weekly'
+      ? t.trailing6Weeks
+      : periodMode === 'yearly'
+        ? t.months12Year(selectedYearLabel)
+        : periodMode === 'all'
+          ? t.allTimeHistory
+          : t.trailing6Months;
+
+  return (
+    <div className="h-full rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 flex flex-col justify-between">
+      <div className="mb-4">
+        <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
+          {t.incomeVsExpenses}
+        </h2>
+        <p className="mt-0.5 text-xs text-[var(--ger-muted)]">{chartSubtitle}</p>
+      </div>
+      {!hasAnyData ? (
+        <div className="flex h-60 items-center justify-center rounded-lg border border-dashed border-[var(--ger-border)] bg-[var(--ger-recessed)]/60 px-4 text-center">
+          <p className="text-sm text-[var(--ger-muted)]">{t.noChartData}</p>
+        </div>
+      ) : (
+        <div className="h-60 w-full min-w-0">
+          <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={220}>
+            <BarChart data={data} margin={{ top: 10, right: 8, left: -8, bottom: 0 }} barGap={6}>
+              <CartesianGrid vertical={false} stroke="var(--ger-border)" strokeDasharray="3 4" />
+              <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: 'var(--ger-muted)', fontSize: 11 }} />
+              <YAxis width={68} axisLine={false} tickLine={false} tickFormatter={formatCompactTick} tick={{ fill: 'var(--ger-muted)', fontSize: 10 }} />
+              <Tooltip content={<CashFlowTooltip currency={currency} language={language} />} />
+              <Bar dataKey="income" name={t.incomeLabel} fill="var(--ger-positive)" radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
+              <Bar dataKey="expenses" name={t.expensesLabel} fill="var(--ger-negative)" radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
+            </BarChart>
+          </ResponsiveContainer>
         </div>
       )}
     </div>
   );
 }
-
-interface DonutSlice {
-  id: string;
-  label: string;
-  amount: number;
-  color: string;
-  sublabel?: string;
-}
-
-const ACCOUNT_DONUT_PALETTE = [
-  '#34D399', // Khan Bank Emerald
-  '#818CF8', // Golomt Indigo
-  '#38BDF8', // TDB Sky
-  '#FBBF24', // XacBank Amber
-  '#60A5FA', // State Bank Blue
-  '#F472B6', // M Bank Rose
-  '#A78BFA', // Bogd Violet
-  '#2DD4BF', // Capitron Teal
-];
-
-function getBankAccentColor(bankName: string | undefined, index: number): string {
-  if (bankName) {
-    const lower = bankName.toLowerCase();
-    if (lower.includes('khan') || lower.includes('хаан')) return '#34D399';
-    if (lower.includes('golomt') || lower.includes('голомт')) return '#818CF8';
-    if (lower.includes('tdb') || lower.includes('худалдаа')) return '#38BDF8';
-    if (lower.includes('xac') || lower.includes('хас')) return '#FBBF24';
-    if (lower.includes('state') || lower.includes('төрийн')) return '#60A5FA';
-    if (lower.includes('m bank') || lower.includes('м банк')) return '#F472B6';
-    if (lower.includes('bogd') || lower.includes('богд')) return '#A78BFA';
-    if (lower.includes('capitron') || lower.includes('капитрон')) return '#2DD4BF';
-  }
-  return ACCOUNT_DONUT_PALETTE[index % ACCOUNT_DONUT_PALETTE.length];
-}
-
-function MiniInteractiveDonut({
-  title,
-  subtitle,
-  slices,
-  centerLabel,
-  centerValue,
-  centerBadge,
-  emptyLabel,
-  currency,
-  onSelectSlice,
-}: {
-  title: string;
-  subtitle: string;
-  slices: DonutSlice[];
-  centerLabel: string;
-  centerValue: string;
-  centerBadge?: string;
-  emptyLabel: string;
-  currency: CurrencyCode;
-  onSelectSlice?: (sliceId: string) => void;
-}) {
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const nonZeroSlices = slices.filter((s) => s.amount > 0);
-  const total = nonZeroSlices.reduce((sum, s) => sum + s.amount, 0);
-
-  const radius = 50;
-  const strokeWidth = 14;
-  const circumference = 2 * Math.PI * radius;
-
-  let cumulativeFraction = 0;
-  const segments = nonZeroSlices.map((slice) => {
-    const fraction = total > 0 ? slice.amount / total : 0;
-    const dashLength = Math.max(fraction * circumference - (nonZeroSlices.length > 1 ? 2 : 0), 1);
-    const dashArray = `${dashLength} ${circumference}`;
-    const dashOffset = -cumulativeFraction * circumference;
-    cumulativeFraction += fraction;
-    return {
-      ...slice,
-      sharePct: fraction * 100,
-      dashArray,
-      dashOffset,
-    };
-  });
-
-  const activeSegment = segments.find((s) => s.id === hoveredId) ?? null;
-
-  return (
-    <div className="flex flex-col justify-between py-4 first:pt-0 last:pb-0 sm:py-0 sm:first:pr-5 sm:last:pl-5">
-      <div>
-        <div className="flex items-center justify-between gap-1.5">
-          <h3 className="text-xs font-semibold text-[var(--ger-ink)] truncate">{title}</h3>
-        </div>
-        <p className="mt-0.5 text-[11px] text-[var(--ger-muted)] truncate">{subtitle}</p>
-      </div>
-
-      <div className="my-3 flex items-center justify-center">
-        <div className="relative h-32 w-32">
-          <svg
-            viewBox="0 0 132 132"
-            className="h-full w-full -rotate-90"
-            role="img"
-            aria-label={title}
-          >
-            <circle
-              cx="66"
-              cy="66"
-              r={radius}
-              fill="none"
-              stroke="var(--ger-border)"
-              strokeWidth={strokeWidth}
-            />
-            {segments.map((seg) => {
-              const isFocused = hoveredId === null || hoveredId === seg.id;
-              return (
-                <circle
-                  key={seg.id}
-                  cx="66"
-                  cy="66"
-                  r={radius}
-                  fill="none"
-                  stroke={seg.color}
-                  strokeWidth={hoveredId === seg.id ? strokeWidth + 2.5 : strokeWidth}
-                  strokeDasharray={seg.dashArray}
-                  strokeDashoffset={seg.dashOffset}
-                  opacity={isFocused ? 1 : 0.3}
-                  className="transition-all duration-150 cursor-pointer"
-                  onMouseEnter={() => setHoveredId(seg.id)}
-                  onMouseLeave={() => setHoveredId(null)}
-                  onClick={() => onSelectSlice?.(seg.id)}
-                />
-              );
-            })}
-          </svg>
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-2.5">
-            {total === 0 ? (
-              <span className="text-[10px] font-medium text-[var(--ger-subtle)] leading-tight">
-                {emptyLabel}
-              </span>
-            ) : activeSegment ? (
-              <>
-                <span className="text-[10px] font-medium text-[var(--ger-muted)] truncate max-w-[82px]">
-                  {activeSegment.label}
-                </span>
-                <span className="mt-0.5 text-xs font-semibold text-[var(--ger-ink)] font-num tabular-nums truncate max-w-[88px]">
-                  {formatCurrency(activeSegment.amount, currency)}
-                </span>
-                <span className="text-[10px] font-semibold text-[var(--ger-accent)] font-num tabular-nums">
-                  {activeSegment.sharePct.toFixed(1)}%
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="text-[10px] font-medium text-[var(--ger-muted)] truncate max-w-[82px]">
-                  {centerLabel}
-                </span>
-                <span className="mt-0.5 text-xs font-semibold text-[var(--ger-ink)] font-num tabular-nums truncate max-w-[88px]">
-                  {centerValue}
-                </span>
-                {centerBadge ? (
-                  <span className="text-[10px] font-medium text-[var(--ger-subtle)] font-num tabular-nums truncate max-w-[82px]">
-                    {centerBadge}
-                  </span>
-                ) : null}
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="space-y-1 max-h-28 overflow-y-auto pr-0.5">
-        {segments.length === 0 ? (
-          <div className="py-2 text-center text-[11px] text-[var(--ger-subtle)]">{emptyLabel}</div>
-        ) : (
-          segments.map((seg) => {
-            const isActive = hoveredId === seg.id;
-            return (
-              <button
-                key={seg.id}
-                type="button"
-                onMouseEnter={() => setHoveredId(seg.id)}
-                onMouseLeave={() => setHoveredId(null)}
-                onFocus={() => setHoveredId(seg.id)}
-                onBlur={() => setHoveredId(null)}
-                onClick={() => onSelectSlice?.(seg.id)}
-                className={`w-full flex items-center justify-between gap-1.5 rounded-md px-1.5 py-1 text-left text-[11px] transition-colors ${
-                  onSelectSlice ? 'cursor-pointer ' : ''
-                }${
-                  isActive ? 'bg-[var(--ger-hover)]' : 'hover:bg-[var(--ger-hover)]/60'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span
-                    className="h-2 w-2 rounded-xs shrink-0"
-                    style={{ backgroundColor: seg.color }}
-                    aria-hidden="true"
-                  />
-                  <span className="truncate font-medium text-[var(--ger-ink-secondary)]">
-                    {seg.label}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0 font-num tabular-nums">
-                  <span className="text-[10px] text-[var(--ger-muted)]">
-                    {seg.sharePct.toFixed(0)}%
-                  </span>
-                  <span className="font-medium text-[var(--ger-ink)]">
-                    {formatCurrency(seg.amount, currency)}
-                  </span>
-                </div>
-              </button>
-            );
-          })
-        )}
-      </div>
-    </div>
-  );
-}
-
-interface MultiDonutOverviewCardProps {
-  categoryItems: CategoryBreakdownItem[];
-  accounts: {
-    id: string;
-    name: string;
-    bankName?: string;
-    balance: number;
-    currency?: CurrencyCode;
-    archived?: boolean;
-  }[];
-  currency: CurrencyCode;
-  periodLabel: string;
-  language: LanguageCode;
-  convertAmount: (amount: number, from: CurrencyCode, to: CurrencyCode) => number;
-  onSelectCategory?: (categoryId: string) => void;
-}
-
-export function MultiDonutOverviewCard({
-  categoryItems,
-  accounts,
-  currency,
-  periodLabel,
-  language,
-  convertAmount,
-  onSelectCategory,
-}: MultiDonutOverviewCardProps) {
-  const isMn = language === 'mn';
-
-  // 1. Spending Breakdown Donut
-  const totalSpent = categoryItems.reduce((sum, item) => sum + item.amount, 0);
-  const spendingSlices: DonutSlice[] = categoryItems.map((item) => ({
-    id: item.categoryId,
-    label: item.name,
-    amount: item.amount,
-    color: item.color,
-  }));
-
-  // 2. Bank & Account Balance Donut
-  const activeAccounts = accounts
-    .filter((a) => !a.archived && a.balance > 0)
-    .map((a, idx) => {
-      const converted = convertAmount(a.balance, a.currency ?? currency, currency);
-      return {
-        id: a.id,
-        label: a.bankName ? `${a.name} (${a.bankName})` : a.name,
-        amount: Math.max(0, converted),
-        color: getBankAccentColor(a.bankName, idx),
-      };
-    })
-    .sort((a, b) => b.amount - a.amount);
-  const totalAssets = activeAccounts.reduce((sum, a) => sum + a.amount, 0);
-
-  return (
-    <div className="h-full rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5 sm:p-6 flex flex-col space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-base font-semibold tracking-[-0.015em] text-[var(--ger-ink)]">
-            {isMn ? 'Санхүүгийн бүтэц ба хуваарилалт' : 'Financial Structure & Allocation'}
-          </h2>
-          <p className="mt-0.5 text-xs text-[var(--ger-muted)]">
-            {isMn
-              ? `${periodLabel} — Зардлын задаргаа болон дансны хуваарилалт`
-              : `${periodLabel} — Spending breakdown & account distribution`}
-          </p>
-        </div>
-      </div>
-
-      <div className="mt-1 grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--ger-border)]">
-        <MiniInteractiveDonut
-          title={isMn ? '1. Зардлын задаргаа' : '1. Spending Breakdown'}
-          subtitle={isMn ? 'Ангиллаарх зарцуулалт' : 'By category distribution'}
-          slices={spendingSlices}
-          centerLabel={isMn ? 'Нийт зарцуулсан' : 'Total Spent'}
-          centerValue={formatCurrency(totalSpent, currency)}
-          centerBadge={
-            isMn
-              ? `${categoryItems.length} ангилал`
-              : `${categoryItems.length} categor${categoryItems.length === 1 ? 'y' : 'ies'}`
-          }
-          emptyLabel={isMn ? 'Зарлага бүртгэгдээгүй' : 'No expenses recorded'}
-          currency={currency}
-          onSelectSlice={onSelectCategory}
-        />
-
-        <MiniInteractiveDonut
-          title={isMn ? '2. Дансны бүтэц' : '2. Bank & Accounts'}
-          subtitle={isMn ? 'Банк болон дансны үлдэгдлээр' : 'Where your money is held'}
-          slices={activeAccounts}
-          centerLabel={isMn ? 'Нийт хөрөнгө' : 'Total Assets'}
-          centerValue={formatCurrency(totalAssets, currency)}
-          centerBadge={
-            isMn
-              ? `${activeAccounts.length} идэвхтэй данс`
-              : `${activeAccounts.length} active account${activeAccounts.length === 1 ? '' : 's'}`
-          }
-          emptyLabel={isMn ? 'Үлдэгдэлтэй данс алга' : 'No positive balances'}
-          currency={currency}
-        />
-      </div>
-    </div>
-  );
-}
-

@@ -181,7 +181,7 @@ export async function ensureUserInitialized(uid: string): Promise<void> {
         initialCurrency = storedCur;
       }
       const storedTheme = window.localStorage.getItem('ger_finance_theme');
-      if (storedTheme === 'light' || storedTheme === 'glass' || storedTheme === 'dark') {
+      if (storedTheme === 'glass' || storedTheme === 'dark') {
         initialTheme = storedTheme;
       }
       const storedLang = window.localStorage.getItem('ger_finance_lang');
@@ -281,8 +281,7 @@ export function subscribeUserWorkspace(
         const rawCur = d.currency as CurrencyCode;
         const currency: CurrencyCode = VALID_CURRENCY_SET.has(rawCur) ? rawCur : 'USD';
         const language: LanguageCode = d.language === 'mn' ? 'mn' : 'en';
-        const theme: ThemeMode =
-          d.theme === 'light' ? 'light' : d.theme === 'glass' ? 'glass' : 'dark';
+        const theme: ThemeMode = d.theme === 'glass' ? 'glass' : 'dark';
         const paydayDay = clampPaydayDay(d.paydayDay);
         const exchangeRates = resolveExchangeRates(d.exchangeRates as Partial<ExchangeRatesMap>);
 

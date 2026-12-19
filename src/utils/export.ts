@@ -254,7 +254,7 @@ const VALID_HEX_RE = /^#[0-9a-fA-F]{6}$/;
 const VALID_ACC_NUM_RE = /^[a-zA-Z0-9 \-]{0,34}$/;
 const VALID_CURRENCIES = new Set<CurrencyCode>(CURRENCIES.map((c) => c.code));
 const VALID_LANGUAGES = new Set<LanguageCode>(['en', 'mn']);
-const VALID_THEMES = new Set<ThemeMode>(['dark', 'light', 'glass']);
+const VALID_THEMES = new Set<ThemeMode>(['dark', 'glass']);
 const VALID_BANKS = new Set<BankCode>([
   'other',
   'none',

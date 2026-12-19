@@ -43,23 +43,14 @@ export function AuthScreen({
   return (
     <div className="min-h-screen bg-[var(--ger-canvas)] text-[var(--ger-ink-secondary)] flex flex-col relative overflow-hidden">
       {/* Centered atmospheric background */}
-      {theme !== 'light' ? (
-        <>
-          <div
-            className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-65 pointer-events-none"
-            style={{
-              backgroundImage: `url('${import.meta.env.BASE_URL}assets/aistudio/Cloudy_background___14_Nov_2026__2.06_pm_efd65788.png')`,
-            }}
-          />
-          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[550px] bg-gradient-to-b from-white/[0.08] via-white/[0.02] to-transparent rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[560px] h-[400px] bg-white/[0.03] rounded-full blur-3xl pointer-events-none" />
-        </>
-      ) : (
-        <>
-          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[520px] bg-gradient-to-b from-sky-500/[0.09] via-sky-300/[0.04] to-transparent rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[520px] h-[360px] bg-indigo-500/[0.05] rounded-full blur-3xl pointer-events-none" />
-        </>
-      )}
+      <div
+        className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-65 pointer-events-none"
+        style={{
+          backgroundImage: `url('${import.meta.env.BASE_URL}assets/aistudio/Cloudy_background___14_Nov_2026__2.06_pm_efd65788.png')`,
+        }}
+      />
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[550px] bg-gradient-to-b from-white/[0.08] via-white/[0.02] to-transparent rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[560px] h-[400px] bg-white/[0.03] rounded-full blur-3xl pointer-events-none" />
 
       {/* Centered Navbar with 1fr / auto / 1fr symmetry on desktop */}
       <header className="relative z-10 border-b border-[var(--ger-border)] bg-[var(--ger-canvas)]/80 backdrop-blur-md">

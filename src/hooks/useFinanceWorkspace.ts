@@ -547,7 +547,7 @@ export function useFinanceWorkspace(options?: {
   const [guestTheme, setGuestTheme] = useState<ThemeMode>(() => {
     try {
       const saved = window.localStorage.getItem('ger_finance_theme');
-      return saved === 'light' ? 'light' : saved === 'glass' ? 'glass' : 'dark';
+      return saved === 'glass' ? 'glass' : 'dark';
     } catch {
       return 'dark';
     }
@@ -600,13 +600,13 @@ export function useFinanceWorkspace(options?: {
     [goals]
   );
 
-  // Synchronize HTML root light/dark/glass class and color-scheme
+  // Synchronize HTML root dark/glass class and color-scheme
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', activeTheme === 'dark');
-    root.classList.toggle('light', activeTheme === 'light');
+    root.classList.remove('light');
     root.classList.toggle('glass', activeTheme === 'glass');
-    root.style.colorScheme = activeTheme === 'light' ? 'light' : 'dark';
+    root.style.colorScheme = 'dark';
     try {
       window.localStorage.setItem('ger_finance_theme', activeTheme);
     } catch {
@@ -1288,9 +1288,9 @@ export function useFinanceWorkspace(options?: {
       setGuestTheme(nextTheme);
       const root = document.documentElement;
       root.classList.toggle('dark', nextTheme === 'dark');
-      root.classList.toggle('light', nextTheme === 'light');
+      root.classList.remove('light');
       root.classList.toggle('glass', nextTheme === 'glass');
-      root.style.colorScheme = nextTheme === 'light' ? 'light' : 'dark';
+      root.style.colorScheme = 'dark';
       try {
         window.localStorage.setItem('ger_finance_theme', nextTheme);
       } catch {

@@ -21,8 +21,12 @@
     --ger-ink-secondary: #334155;
     --ger-muted: #64748B;
     --ger-subtle: #94A3B8;
-    --ger-accent: #0284C7;
-    --ger-accent-hover: #0369A1;
+    --ger-accent: #0F172A;
+    --ger-accent-hover: #334155;
+    --ger-accent-soft: rgba(15, 23, 42, 0.07);
+    --ger-card-glow: rgba(15, 23, 42, 0.06);
+    --ger-top-edge: rgba(15, 23, 42, 0.16);
+    --ger-btn-shadow: 0 8px 18px -10px rgba(15, 23, 42, 0.35);
     --ger-positive: #059669;
     --ger-negative: #E11D48;
     --ger-warning: #D97706;
@@ -41,20 +45,24 @@
 
   html.dark,
   .dark {
-    /* Atmospheric Obsidian Monochrome Theme aligned with Login Screen */
-    --ger-canvas: #030305;
-    --ger-surface: rgba(16, 16, 22, 0.78);
-    --ger-recessed: rgba(9, 9, 13, 0.78);
-    --ger-hover: rgba(255, 255, 255, 0.06);
+    /* Pure Obsidian Black Theme with Luminous Silver/Pearl Studio Light Gradients */
+    --ger-canvas: #050507;
+    --ger-surface: rgba(18, 18, 22, 0.84);
+    --ger-recessed: rgba(11, 11, 14, 0.88);
+    --ger-hover: rgba(255, 255, 255, 0.065);
     --ger-segment-active: rgba(255, 255, 255, 0.12);
-    --ger-border: rgba(255, 255, 255, 0.085);
-    --ger-border-strong: rgba(255, 255, 255, 0.18);
+    --ger-border: rgba(255, 255, 255, 0.095);
+    --ger-border-strong: rgba(255, 255, 255, 0.20);
     --ger-ink: #FAFAFA;
     --ger-ink-secondary: #E4E4E7;
     --ger-muted: #A1A1AA;
     --ger-subtle: #71717A;
     --ger-accent: #F4F4F5;
     --ger-accent-hover: #FFFFFF;
+    --ger-accent-soft: rgba(255, 255, 255, 0.09);
+    --ger-card-glow: rgba(255, 255, 255, 0.11);
+    --ger-top-edge: rgba(255, 255, 255, 0.26);
+    --ger-btn-shadow: 0 8px 22px -10px rgba(255, 255, 255, 0.35);
     --ger-positive: #34D399;
     --ger-negative: #FB7185;
     --ger-warning: #FBBF24;
@@ -64,65 +72,75 @@
     --ger-hero-btn-bg: #FFFFFF;
     --ger-hero-btn-text: #09090B;
     --ger-hero-btn-hover: #E4E4E7;
-    --ger-track: rgba(255, 255, 255, 0.08);
+    --ger-track: rgba(255, 255, 255, 0.09);
     --ger-progress: #FAFAFA;
-    --ger-overlay: rgba(0, 0, 0, 0.8);
+    --ger-overlay: rgba(0, 0, 0, 0.82);
 
     color-scheme: dark;
   }
 
   html.glass,
   .glass {
-    /* Frosted Glassmorphism Theme with deep luminous mesh backdrop */
-    --ger-canvas: transparent;
-    --ger-surface: rgba(255, 255, 255, 0.065);
-    --ger-recessed: rgba(15, 23, 42, 0.42);
-    --ger-hover: rgba(255, 255, 255, 0.11);
-    --ger-segment-active: rgba(255, 255, 255, 0.18);
-    --ger-border: rgba(255, 255, 255, 0.13);
-    --ger-border-strong: rgba(255, 255, 255, 0.26);
+    /* Luminous Midnight Slate Glass Theme (the airy blue-lit look) */
+    --ger-canvas: #0B0F19;
+    --ger-surface: rgba(19, 25, 39, 0.78);
+    --ger-recessed: rgba(13, 18, 30, 0.80);
+    --ger-hover: rgba(148, 163, 184, 0.10);
+    --ger-segment-active: rgba(56, 189, 248, 0.16);
+    --ger-border: rgba(148, 163, 184, 0.15);
+    --ger-border-strong: rgba(148, 163, 184, 0.28);
     --ger-ink: #F8FAFC;
     --ger-ink-secondary: #E2E8F0;
-    --ger-muted: #CBD5E1;
-    --ger-subtle: #94A3B8;
+    --ger-muted: #94A3B8;
+    --ger-subtle: #64748B;
     --ger-accent: #38BDF8;
     --ger-accent-hover: #7DD3FC;
+    --ger-accent-soft: rgba(56, 189, 248, 0.14);
+    --ger-card-glow: rgba(56, 189, 248, 0.15);
+    --ger-top-edge: rgba(125, 211, 252, 0.34);
+    --ger-btn-shadow: 0 8px 20px -8px rgba(56, 189, 248, 0.55);
     --ger-positive: #34D399;
     --ger-negative: #FB7185;
     --ger-warning: #FBBF24;
-    --ger-btn-bg: rgba(255, 255, 255, 0.92);
-    --ger-btn-text: #0B1120;
-    --ger-btn-hover: #FFFFFF;
-    --ger-hero-btn-bg: rgba(56, 189, 248, 0.92);
+    --ger-btn-bg: #38BDF8;
+    --ger-btn-text: #061322;
+    --ger-btn-hover: #7DD3FC;
+    --ger-hero-btn-bg: rgba(56, 189, 248, 0.94);
     --ger-hero-btn-text: #082F49;
     --ger-hero-btn-hover: #7DD3FC;
-    --ger-track: rgba(255, 255, 255, 0.12);
+    --ger-track: rgba(148, 163, 184, 0.15);
     --ger-progress: #38BDF8;
-    --ger-overlay: rgba(4, 9, 24, 0.72);
+    --ger-overlay: rgba(4, 7, 16, 0.78);
 
-    background-color: #060b18;
+    background-color: #0B0F19;
     color-scheme: dark;
   }
 
   html.light body {
     background-color: var(--ger-canvas);
-    background-image: none;
+    background-image:
+      radial-gradient(ellipse 75% 40% at 50% -6%, rgba(15, 23, 42, 0.045), transparent 65%);
+    background-attachment: fixed;
+    min-height: 100vh;
   }
 
   html.dark body {
     background-color: var(--ger-canvas);
-    background-image: none;
+    background-image:
+      radial-gradient(ellipse 75% 45% at 50% -10%, rgba(255, 255, 255, 0.085), transparent 65%),
+      radial-gradient(ellipse 45% 35% at 88% 8%, rgba(228, 228, 231, 0.05), transparent 60%),
+      radial-gradient(ellipse 40% 35% at 12% 92%, rgba(255, 255, 255, 0.035), transparent 60%),
+      linear-gradient(180deg, #09090C 0%, #050507 52%, #07070A 100%);
+    background-attachment: fixed;
     min-height: 100vh;
   }
 
   html.glass body {
-    background-color: #060b18;
+    background-color: #0B0F19;
     background-image:
-      radial-gradient(at 14% 16%, rgba(56, 189, 248, 0.24) 0px, transparent 48%),
-      radial-gradient(at 86% 12%, rgba(129, 140, 248, 0.22) 0px, transparent 46%),
-      radial-gradient(at 76% 84%, rgba(16, 185, 129, 0.16) 0px, transparent 48%),
-      radial-gradient(at 20% 88%, rgba(14, 165, 233, 0.18) 0px, transparent 50%),
-      linear-gradient(155deg, #050814 0%, #0b1528 50%, #07101f 100%);
+      radial-gradient(ellipse 70% 42% at 50% -8%, rgba(56, 189, 248, 0.15), transparent 68%),
+      radial-gradient(ellipse 42% 34% at 92% 6%, rgba(99, 102, 241, 0.11), transparent 62%),
+      radial-gradient(ellipse 38% 32% at 10% 88%, rgba(16, 185, 129, 0.06), transparent 62%);
     background-attachment: fixed;
     min-height: 100vh;
   }
@@ -138,12 +156,12 @@
   }
 
   .dark option {
-    background-color: #111116;
+    background-color: #121216;
     color: #fafafa;
   }
 
   .glass option {
-    background-color: #0b1528;
+    background-color: #131927;
     color: #f8fafc;
   }
 
@@ -169,13 +187,19 @@
   }
 }
 
-/* Smoked obsidian surface blur + hairline top specular highlight in .dark mode */
+/* Obsidian monochrome surfaces with subtle diagonal pearl-silver studio sheen in .dark mode */
 .dark [class*='bg-[var(--ger-surface)]'] {
-  backdrop-filter: blur(18px) saturate(130%);
-  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  background-image: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.048) 0%,
+    rgba(255, 255, 255, 0.012) 44%,
+    rgba(0, 0, 0, 0.18) 100%
+  );
+  backdrop-filter: blur(18px) saturate(115%);
+  -webkit-backdrop-filter: blur(18px) saturate(115%);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.06),
-    0 14px 36px -18px rgba(0, 0, 0, 0.72);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.11),
+    0 16px 36px -20px rgba(0, 0, 0, 0.82);
 }
 
 .dark [class*='bg-[var(--ger-recessed)]'] {
@@ -186,22 +210,29 @@
 /* Soft studio depth in .light mode */
 .light [class*='bg-[var(--ger-surface)]'] {
   box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.03),
-    0 10px 24px -18px rgba(15, 23, 42, 0.09);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.9),
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 12px 26px -18px rgba(15, 23, 42, 0.10);
 }
 
-/* Frosted glass blur + specular top highlight for translucent surfaces in .glass mode */
+/* Luminous midnight slate glass blur + specular top edge in .glass mode */
 .glass [class*='bg-[var(--ger-surface)]'] {
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  background-image: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.045) 0%,
+    rgba(56, 189, 248, 0.018) 50%,
+    rgba(2, 6, 23, 0.14) 100%
+  );
+  backdrop-filter: blur(20px) saturate(145%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.13),
-    0 10px 30px -12px rgba(2, 6, 23, 0.55);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.10),
+    0 16px 36px -20px rgba(2, 6, 23, 0.72);
 }
 
 .glass [class*='bg-[var(--ger-recessed)]'] {
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(135%);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
 }
 
 /* Subtle slim scrollbars across dark / glass / light */

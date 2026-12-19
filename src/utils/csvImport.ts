@@ -25,6 +25,8 @@ export interface CsvColumnMapping {
   typeCol: number;
   notesCol: number;
   categoryCol: number;
+  beginningBalanceCol?: number;
+  endingBalanceCol?: number;
 }
 
 export type CategoryMatchSource = 'csv' | 'recurring' | 'history' | 'keyword' | 'fallback';
@@ -48,24 +50,99 @@ export interface ParsedCsvImportRow {
   error?: string;
 }
 
+/**
+ * Normalizes mixed Latin/Cyrillic lookalike letters inside Cyrillic words
+ * (common in Mongolian bank PDFs & Google Sheets exports, e.g., "Дeбит" -> "дебит").
+ */
+function normalizeHeaderText(raw: string): string {
+  const lower = raw.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (/[а-яёөү]/.test(lower)) {
+    return lower
+      .replace(/a/g, 'а')
+      .replace(/e/g, 'е')
+      .replace(/o/g, 'о')
+      .replace(/p/g, 'р')
+      .replace(/c/g, 'с')
+      .replace(/x/g, 'х')
+      .replace(/k/g, 'к')
+      .replace(/m/g, 'м')
+      .replace(/t/g, 'т')
+      .replace(/y/g, 'у');
+  }
+  return lower;
+}
+
 const HEADER_CELL_RE =
-  /(date|огноо|цаг|өдөр|amount|дүн|merchant|description|утга|тайлбар|агуулга|debit|credit|дебит|кредит|зарлага|орлого|notes|memo|category|ангилал|type|төрөл|reference|payee|counterparty|харилцагч|хүлээн авагч|balance|үлдэгдэл|withdrawal|deposit|inflow|outflow)/i;
+  /(date|огноо|цаг|өдөр|amount|дүн|merchant|description|утга|тайлбар|агуулга|debit|credit|дебит|кредит|зарлага|орлого|дт|кт|notes|memo|category|ангилал|type|төрөл|reference|payee|counterparty|харилцагч|хүлээн авагч|харьцсан|салбар|branch|balance|үлдэгдэл|withdrawal|deposit|inflow|outflow)/i;
+
+const SUBHEADER_CELL_RE =
+  /(debit|credit|дебит|кредит|зарлага|орлого|(^|[\s/(-])(дт|кт|dr|cr|in|out)($|[\s/)-])|эхний|эцсийн|гүйлгээ|amount|дүн)/i;
 
 const SUMMARY_ROW_RE =
   /^(нийт дүн|нийт орлого|нийт зарлага|нийт|эхний үлдэгдэл|эцсийн үлдэгдэл|үлдэгдэл|дүн|total|totals|subtotal|opening balance|closing balance|ending balance|beginning balance|summary|grand total)(?=$|[\s:.,\-])/i;
 
-function countHeaderMatches(row: string[]): number {
+export function countHeaderMatches(row: string[]): number {
   let hits = 0;
   for (const cell of row) {
     const trimmed = cell.trim();
     if (!trimmed || trimmed.length > 64) continue;
     // Skip cells that look like key: value metadata (e.g. "Огноо: 2026-11-01 - 2026-11-30")
     if (trimmed.includes(':') && /\d{2,}/.test(trimmed)) continue;
-    if (HEADER_CELL_RE.test(trimmed)) {
+    if (HEADER_CELL_RE.test(normalizeHeaderText(trimmed))) {
       hits += 1;
     }
   }
   return hits;
+}
+
+/**
+ * Merges 2-row bank table headers (common in Khan Bank / Golomt Excel & Google Sheets exports,
+ * where Row 1 has "Гүйлгээний дүн" over 2 merged columns and Row 2 has "Дебит" | "Кредит").
+ */
+export function mergeTwoRowHeadersIfNeeded(
+  headerRow: string[],
+  dataRows: string[][]
+): { headers: string[]; rows: string[][] } {
+  if (dataRows.length === 0) {
+    return { headers: headerRow, rows: dataRows };
+  }
+
+  const firstData = dataRows[0];
+  const hasAnyDate = firstData.some((cell) => normalizeCsvDate(cell) !== null);
+  const hasAnyAmount = firstData.some((cell) => {
+    const amt = parseCsvAmount(cell);
+    return amt !== null && Math.abs(amt) > 0;
+  });
+
+  if (hasAnyDate || hasAnyAmount) {
+    return { headers: headerRow, rows: dataRows };
+  }
+
+  const subMatches = firstData.filter((cell) => {
+    const norm = normalizeHeaderText(cell);
+    return norm.length > 0 && norm.length <= 40 && SUBHEADER_CELL_RE.test(norm);
+  }).length;
+
+  if (subMatches === 0) {
+    return { headers: headerRow, rows: dataRows };
+  }
+
+  const width = Math.max(headerRow.length, firstData.length);
+  const mergedHeaders = Array.from({ length: width }, (_, idx) => {
+    const top = (headerRow[idx] ?? '').trim();
+    const sub = (firstData[idx] ?? '').trim();
+    const isGenericTop = !top || /^Column \d+$/i.test(top);
+    if (sub && isGenericTop) return sub;
+    if (sub && top && !top.toLowerCase().includes(sub.toLowerCase())) {
+      return `${top} ${sub}`.trim();
+    }
+    return top || sub || `Column ${idx + 1}`;
+  });
+
+  return {
+    headers: mergedHeaders,
+    rows: dataRows.slice(1),
+  };
 }
 
 function findBestHeaderRowIndex(rows: string[][]): number {
@@ -191,6 +268,16 @@ export function decodeBankTextBuffer(buffer: ArrayBuffer): string {
   }
 }
 
+function isPdfBuffer(buffer: ArrayBuffer, fileName: string): boolean {
+  if (fileName.toLowerCase().endsWith('.pdf')) return true;
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length >= 4) {
+    // %PDF magic header
+    return bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
+  }
+  return false;
+}
+
 function isBinaryOrMarkupSpreadsheet(buffer: ArrayBuffer, fileName: string): boolean {
   const lower = fileName.toLowerCase();
   if (lower.endsWith('.xlsx') || lower.endsWith('.xls') || lower.endsWith('.ods')) {
@@ -298,15 +385,21 @@ export function parseCSVText(rawText: string): ParsedCsvTable {
 
   if (headerIdx >= 0) {
     const headerRow = parsedRows[headerIdx];
-    const dataRows = parsedRows.slice(headerIdx + 1);
+    const rawDataRows = parsedRows.slice(headerIdx + 1);
     const width = Math.max(
       headerRow.length,
-      dataRows.reduce((max, r) => Math.max(max, r.length), 0)
+      rawDataRows.reduce((max, r) => Math.max(max, r.length), 0)
     );
+    const paddedHeader = Array.from(
+      { length: width },
+      (_, idx) => headerRow[idx]?.trim() || `Column ${idx + 1}`
+    );
+    const paddedData = rawDataRows.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ''));
+    const merged = mergeTwoRowHeadersIfNeeded(paddedHeader, paddedData);
     return {
       delimiter,
-      headers: Array.from({ length: width }, (_, idx) => headerRow[idx]?.trim() || `Column ${idx + 1}`),
-      rows: dataRows.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? '')),
+      headers: merged.headers,
+      rows: merged.rows,
     };
   }
 
@@ -356,15 +449,21 @@ export function parseSpreadsheetBufferToTable(buffer: ArrayBuffer): ParsedCsvTab
 
   if (headerIdx >= 0) {
     const headerRow = cleanedRows[headerIdx];
-    const dataRows = cleanedRows.slice(headerIdx + 1);
+    const rawDataRows = cleanedRows.slice(headerIdx + 1);
     const width = Math.max(
       headerRow.length,
-      dataRows.reduce((max, r) => Math.max(max, r.length), 0)
+      rawDataRows.reduce((max, r) => Math.max(max, r.length), 0)
     );
+    const paddedHeader = Array.from(
+      { length: width },
+      (_, idx) => headerRow[idx]?.trim() || `Column ${idx + 1}`
+    );
+    const paddedData = rawDataRows.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ''));
+    const merged = mergeTwoRowHeadersIfNeeded(paddedHeader, paddedData);
     return {
       delimiter: ',',
-      headers: Array.from({ length: width }, (_, idx) => headerRow[idx]?.trim() || `Column ${idx + 1}`),
-      rows: dataRows.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? '')),
+      headers: merged.headers,
+      rows: merged.rows,
     };
   }
 
@@ -381,6 +480,15 @@ export async function parseBankStatementFile(file: File): Promise<{
   rawTextPreview: string;
 }> {
   const buffer = await file.arrayBuffer();
+
+  // 1) PDF Bank Statements (Khan Bank, TDB, Golomt, XacBank, international banks)
+  if (isPdfBuffer(buffer, file.name)) {
+    const { parsePdfBankStatementBuffer } = await import('./pdfImport');
+    const table = await parsePdfBankStatementBuffer(buffer);
+    return { table, rawTextPreview: '' };
+  }
+
+  // 2) Excel (.xlsx / .xls / .ods) or HTML/XML table exported as .xls/.csv
   if (isBinaryOrMarkupSpreadsheet(buffer, file.name)) {
     try {
       const table = parseSpreadsheetBufferToTable(buffer);
@@ -392,6 +500,7 @@ export async function parseBankStatementFile(file: File): Promise<{
     }
   }
 
+  // 3) CSV / TSV / TXT with smart UTF-8 / UTF-16 / Windows-1251 decoding
   const decodedText = decodeBankTextBuffer(buffer);
   const table = parseCSVText(decodedText);
   return {
@@ -401,21 +510,28 @@ export async function parseBankStatementFile(file: File): Promise<{
 }
 
 function isBalanceHeader(h: string): boolean {
-  return /(balance|үлдэгдэл|running|closing|opening)/i.test(h);
+  return /(balance|үлдэгдэл|running|closing|opening|эхний|эцсийн)/i.test(h);
+}
+
+function isBranchOrAccountHeader(h: string): boolean {
+  return /(салбар|branch|харьцсан\s*данс|counter\s*account|related\s*account|account\s*no|дансны\s*дугаар)/i.test(
+    h
+  );
 }
 
 export function detectColumnMapping(
   headers: string[],
   sampleRows: string[][] = []
 ): CsvColumnMapping {
-  const lower = headers.map((h) => h.trim().toLowerCase());
+  const normHeaders = headers.map((h) => normalizeHeaderText(h));
   const findCol = (patterns: RegExp[], exclude?: (h: string, idx: number) => boolean): number =>
-    lower.findIndex(
+    normHeaders.findIndex(
       (h, idx) => (!exclude || !exclude(h, idx)) && patterns.some((re) => re.test(h))
     );
 
   let dateCol = findCol([
     /^(tx\s*)?date$/,
+    /гүйлгээний\s*огноо/,
     /огноо/,
     /transaction\s*date/,
     /posting\s*date/,
@@ -428,34 +544,63 @@ export function detectColumnMapping(
     /\bdate\b/,
   ]);
 
-  let merchantCol = findCol([
-    /гүйлгээний\s*утга/,
-    /гүйлгээний\s*агуулга/,
-    /merchant/,
-    /payee/,
-    /description/,
-    /details?/,
-    /narration/,
-    /narrative/,
-    /particulars/,
-    /утга/,
-    /агуулга/,
-    /харилцагч/,
-    /хүлээн\s*авагч/,
-    /шилжүүлэгч/,
-    /counterparty/,
-    /beneficiary/,
-    /title/,
-    /^name$/,
+  let merchantCol = findCol(
+    [
+      /гүйлгээний\s*утга/,
+      /гүйлгээний\s*агуулга/,
+      /merchant/,
+      /payee/,
+      /description/,
+      /details?/,
+      /narration/,
+      /narrative/,
+      /particulars/,
+      /утга/,
+      /агуулга/,
+      /харилцагч/,
+      /хүлээн\s*авагч/,
+      /шилжүүлэгч/,
+      /counterparty/,
+      /beneficiary/,
+      /title/,
+      /^name$/,
+    ],
+    (h) => isBalanceHeader(h)
+  );
+
+  const beginningBalanceCol = findCol([
+    /эхний\s*үлдэгдэл/,
+    /beginning\s*bal/,
+    /opening\s*bal/,
+    /start(ing)?\s*bal/,
+    /prev(ious)?\s*bal/,
   ]);
 
-  const debitCol = findCol(
+  const endingBalanceCol = findCol(
     [
-      /debit/,
+      /эцсийн\s*үлдэгдэл/,
+      /ending\s*bal/,
+      /closing\s*bal/,
+      /running\s*bal/,
+      /^үлдэгдэл$/,
+      /^balance$/,
+      /remaining\s*bal/,
+      /үлдэгдэл/,
+      /balance/,
+    ],
+    (_, idx) => idx === beginningBalanceCol
+  );
+
+  let debitCol = findCol(
+    [
+      /дебит\s*гүйлгээ/,
       /дебит/,
+      /зарлагын\s*дүн/,
+      /зарлага/,
+      /(^|[\s/(-])дт($|[\s/)-])/,
+      /debit/,
       /withdrawal/,
       /outflow/,
-      /зарлага/,
       /expense/,
       /paid\s*out/,
       /money\s*out/,
@@ -464,19 +609,22 @@ export function detectColumnMapping(
     (h) => isBalanceHeader(h)
   );
 
-  const creditCol = findCol(
+  let creditCol = findCol(
     [
-      /credit/,
+      /кредит\s*гүйлгээ/,
       /кредит/,
+      /орлогын\s*дүн/,
+      /орлого/,
+      /(^|[\s/(-])кт($|[\s/)-])/,
+      /credit/,
       /deposit/,
       /inflow/,
-      /орлого/,
       /income/,
       /paid\s*in/,
       /money\s*in/,
       /\bcr\b/,
     ],
-    (h) => isBalanceHeader(h)
+    (h, idx) => isBalanceHeader(h) || idx === debitCol
   );
 
   let amountCol = findCol(
@@ -496,16 +644,30 @@ export function detectColumnMapping(
     (h, idx) => isBalanceHeader(h) || idx === debitCol || idx === creditCol
   );
 
-  const typeCol = findCol([/^type$/, /төрөл/, /cr\/dr/, /dr\/cr/, /direction/, /in\/out/]);
+  const typeCol = findCol(
+    [
+      /^type$/,
+      /гүйлгээний\s*төрөл/,
+      /төрөл/,
+      /cr\/dr/,
+      /dr\/cr/,
+      /direction/,
+      /in\/out/,
+      /дт\/кт/,
+      /кт\/дт/,
+    ],
+    (_, idx) => idx === debitCol || idx === creditCol
+  );
+
   const notesCol = findCol(
     [/notes?/, /memo/, /comment/, /тайлбар/, /reference/, /\bref\b/, /харьцсан\s*данс/],
     (_, idx) => idx === merchantCol
   );
   const categoryCol = findCol([/categor/, /ангилал/]);
 
-  // Content-based inference fallback when headers are missing, generic, or unrecognized
+  // Content-based inference for Google Sheets / merged-cell exports / unlabeled headers
   if (sampleRows.length > 0 && headers.length > 0) {
-    const sample = sampleRows.slice(0, 15);
+    const sample = sampleRows.slice(0, 30);
 
     if (dateCol < 0) {
       let bestDateCol = -1;
@@ -515,7 +677,7 @@ export function detectColumnMapping(
         for (const r of sample) {
           if (normalizeCsvDate(r[col] ?? '')) hits += 1;
         }
-        if (hits > bestDateHits && hits >= Math.max(1, Math.floor(sample.length * 0.3))) {
+        if (hits > bestDateHits && hits >= Math.max(1, Math.floor(sample.length * 0.25))) {
           bestDateHits = hits;
           bestDateCol = col;
         }
@@ -523,11 +685,134 @@ export function detectColumnMapping(
       if (bestDateCol >= 0) dateCol = bestDateCol;
     }
 
+    // Detect mutually-exclusive adjacent Debit/Credit column pairs
+    // (Very common when Khan Bank Excel is opened in Google Sheets and merged header "Гүйлгээний дүн" leaves Column N+1 unnamed!)
+    const detectMutuallyExclusivePair = (colA: number, colB: number): boolean => {
+      if (colA < 0 || colB < 0 || colA >= headers.length || colB >= headers.length) return false;
+      if (
+        colA === dateCol ||
+        colB === dateCol ||
+        colA === beginningBalanceCol ||
+        colB === beginningBalanceCol ||
+        colA === endingBalanceCol ||
+        colB === endingBalanceCol ||
+        isBalanceHeader(normHeaders[colA] ?? '') ||
+        isBalanceHeader(normHeaders[colB] ?? '') ||
+        isBranchOrAccountHeader(normHeaders[colA] ?? '') ||
+        isBranchOrAccountHeader(normHeaders[colB] ?? '')
+      ) {
+        return false;
+      }
+
+      let validDateRows = 0;
+      let onlyA = 0;
+      let onlyB = 0;
+      let bothNonZero = 0;
+      for (const r of sample) {
+        if (dateCol >= 0 && !normalizeCsvDate(r[dateCol] ?? '')) continue;
+        validDateRows += 1;
+        const valA = parseCsvAmount(r[colA] ?? '');
+        const valB = parseCsvAmount(r[colB] ?? '');
+        const aNonZero = valA !== null && Math.abs(valA) > 0;
+        const bNonZero = valB !== null && Math.abs(valB) > 0;
+        if (aNonZero && bNonZero) bothNonZero += 1;
+        else if (aNonZero) onlyA += 1;
+        else if (bNonZero) onlyB += 1;
+      }
+
+      const exclusive = onlyA + onlyB;
+      return (
+        validDateRows >= 2 &&
+        exclusive >= Math.max(2, Math.floor(validDateRows * 0.6)) &&
+        bothNonZero <= Math.floor(validDateRows * 0.1) &&
+        (onlyA > 0 || onlyB > 0) &&
+        // Make sure the second column isn't completely empty across all rows unless only 1 type exists AND header is generic
+        (onlyB > 0 || /^column \d+$/i.test(normHeaders[colB] ?? ''))
+      );
+    };
+
+    const assignDebitCreditPair = (colA: number, colB: number) => {
+      // Determine which column decreases balance (Debit) vs increases balance (Credit)
+      let aIsDebitVotes = 0;
+      let bIsDebitVotes = 0;
+
+      for (const r of sample) {
+        const valA = parseCsvAmount(r[colA] ?? '');
+        const valB = parseCsvAmount(r[colB] ?? '');
+        const aNonZero = valA !== null && Math.abs(valA) > 0;
+        const bNonZero = valB !== null && Math.abs(valB) > 0;
+        if (aNonZero && !bNonZero) {
+          if (valA! < 0) aIsDebitVotes += 2;
+          if (beginningBalanceCol >= 0 && endingBalanceCol >= 0) {
+            const beg = parseCsvAmount(r[beginningBalanceCol] ?? '');
+            const end = parseCsvAmount(r[endingBalanceCol] ?? '');
+            if (beg !== null && end !== null) {
+              if (end < beg) aIsDebitVotes += 3;
+              else if (end > beg) bIsDebitVotes += 3;
+            }
+          }
+        } else if (bNonZero && !aNonZero) {
+          if (valB! < 0) bIsDebitVotes += 2;
+          if (beginningBalanceCol >= 0 && endingBalanceCol >= 0) {
+            const beg = parseCsvAmount(r[beginningBalanceCol] ?? '');
+            const end = parseCsvAmount(r[endingBalanceCol] ?? '');
+            if (beg !== null && end !== null) {
+              if (end < beg) bIsDebitVotes += 3;
+              else if (end > beg) aIsDebitVotes += 3;
+            }
+          }
+        }
+      }
+
+      if (bIsDebitVotes > aIsDebitVotes) {
+        debitCol = colB;
+        creditCol = colA;
+      } else {
+        // Default bank order: left = Debit, right = Credit
+        debitCol = colA;
+        creditCol = colB;
+      }
+      amountCol = -1;
+    };
+
+    // Case 1: Only amountCol was found (e.g. merged "Гүйлгээний дүн"), check if amountCol + 1 is its Credit twin!
+    if (debitCol < 0 && creditCol < 0 && amountCol >= 0 && amountCol + 1 < headers.length) {
+      if (detectMutuallyExclusivePair(amountCol, amountCol + 1)) {
+        assignDebitCreditPair(amountCol, amountCol + 1);
+      }
+    }
+
+    // Case 2: Only debitCol was found (missing creditCol), check adjacent column
+    if (debitCol >= 0 && creditCol < 0 && debitCol + 1 < headers.length) {
+      if (detectMutuallyExclusivePair(debitCol, debitCol + 1)) {
+        creditCol = debitCol + 1;
+        amountCol = -1;
+      }
+    }
+
+    // Case 3: Neither debit, credit, nor amount was matched by header name — scan for a pair first, then single amount column
+    if (amountCol < 0 && debitCol < 0 && creditCol < 0) {
+      for (let col = 0; col < headers.length - 1; col++) {
+        if (detectMutuallyExclusivePair(col, col + 1)) {
+          assignDebitCreditPair(col, col + 1);
+          break;
+        }
+      }
+    }
+
     if (amountCol < 0 && debitCol < 0 && creditCol < 0) {
       let bestAmtCol = -1;
       let bestAmtScore = 0;
       for (let col = 0; col < headers.length; col++) {
-        if (col === dateCol || isBalanceHeader(lower[col] ?? '')) continue;
+        if (
+          col === dateCol ||
+          col === beginningBalanceCol ||
+          col === endingBalanceCol ||
+          isBalanceHeader(normHeaders[col] ?? '') ||
+          isBranchOrAccountHeader(normHeaders[col] ?? '')
+        ) {
+          continue;
+        }
         let numericHits = 0;
         let hasSignOrDecimal = 0;
         for (const r of sample) {
@@ -540,7 +825,7 @@ export function detectColumnMapping(
           }
         }
         const score = numericHits * 2 + hasSignOrDecimal;
-        if (numericHits >= Math.max(1, Math.floor(sample.length * 0.3)) && score > bestAmtScore) {
+        if (numericHits >= Math.max(1, Math.floor(sample.length * 0.25)) && score > bestAmtScore) {
           bestAmtScore = score;
           bestAmtCol = col;
         }
@@ -558,7 +843,10 @@ export function detectColumnMapping(
           col === debitCol ||
           col === creditCol ||
           col === typeCol ||
-          isBalanceHeader(lower[col] ?? '')
+          col === beginningBalanceCol ||
+          col === endingBalanceCol ||
+          isBalanceHeader(normHeaders[col] ?? '') ||
+          isBranchOrAccountHeader(normHeaders[col] ?? '')
         ) {
           continue;
         }
@@ -591,6 +879,8 @@ export function detectColumnMapping(
     typeCol,
     notesCol,
     categoryCol,
+    beginningBalanceCol,
+    endingBalanceCol,
   };
 }
 
@@ -945,7 +1235,7 @@ export function suggestCategoryWithSource(
       if (exactHit && pool.some((c) => c.id === exactHit)) {
         return { categoryId: exactHit, source: 'history' };
       }
-      // Substring match for longer merchant strings (e.g. "Nomin Supermarket Branch 4" -> "nomin supermarket")
+      // Substring match for longer merchant strings
       for (const [key, catId] of historyMap.entries()) {
         if (!key.startsWith(`${type}:`)) continue;
         const pastNorm = key.slice(type.length + 1);
@@ -997,6 +1287,46 @@ export function suggestCategoryId(
   return suggestCategoryWithSource(merchant, notes, type, categories, csvCategoryName).categoryId;
 }
 
+function resolveTypeFromTypeCell(rawType: string): 'income' | 'expense' | null {
+  const norm = normalizeHeaderText(rawType);
+  if (!norm) return null;
+  if (
+    /^(income|credit|кредит|орлого|deposit|inflow|cr|c|к|кт|kt|in|\+)$/i.test(norm) ||
+    /(income|credit|кредит|орлого|deposit|inflow|\bcr\b|кт)/i.test(norm)
+  ) {
+    return 'income';
+  }
+  if (
+    /^(expense|debit|дебит|зарлага|withdrawal|outflow|dr|d|д|дт|dt|out|-)$/i.test(norm) ||
+    /(expense|debit|дебит|зарлага|withdrawal|outflow|\bdr\b|дт)/i.test(norm)
+  ) {
+    return 'expense';
+  }
+  return null;
+}
+
+/**
+ * Infers chronological order (ascending vs descending) for statements that only have a single running balance column.
+ */
+function inferChronologicalDirection(
+  rows: string[][],
+  dateCol: number
+): 'asc' | 'desc' {
+  const dates: string[] = [];
+  for (const r of rows) {
+    const d = normalizeCsvDate(r[dateCol] ?? '');
+    if (d) dates.push(d);
+    if (dates.length >= 25) break;
+  }
+  let ascVotes = 0;
+  let descVotes = 0;
+  for (let i = 1; i < dates.length; i++) {
+    if (dates[i] > dates[i - 1]) ascVotes += 1;
+    else if (dates[i] < dates[i - 1]) descVotes += 1;
+  }
+  return descVotes > ascVotes ? 'desc' : 'asc';
+}
+
 export function buildImportPreviewRows(params: {
   rows: string[][];
   mapping: CsvColumnMapping;
@@ -1038,6 +1368,14 @@ export function buildImportPreviewRows(params: {
   const activeLoans = loans.filter((l) => l.remainingBalance > 0);
   const otherAccounts = accounts.filter((a) => !a.archived && a.id !== accountId);
 
+  const begBalCol = mapping.beginningBalanceCol ?? -1;
+  const endBalCol = mapping.endingBalanceCol ?? -1;
+
+  // Pre-extract running balances per row index for mathematical direction verification
+  const rowBalances: Array<number | null> =
+    endBalCol >= 0 ? rows.map((r) => parseCsvAmount(r[endBalCol] ?? '')) : [];
+  const chronoDir = endBalCol >= 0 ? inferChronologicalDirection(rows, mapping.dateCol) : 'asc';
+
   const result: ParsedCsvImportRow[] = [];
 
   for (let idx = 0; idx < rows.length; idx++) {
@@ -1047,7 +1385,7 @@ export function buildImportPreviewRows(params: {
     const rawMerchant = (row[mapping.merchantCol] ?? '').trim();
     const rawNotes = mapping.notesCol >= 0 ? (row[mapping.notesCol] ?? '').trim() : '';
     const rawCategory = mapping.categoryCol >= 0 ? (row[mapping.categoryCol] ?? '').trim() : '';
-    const rawType = mapping.typeCol >= 0 ? (row[mapping.typeCol] ?? '').trim().toLowerCase() : '';
+    const rawType = mapping.typeCol >= 0 ? (row[mapping.typeCol] ?? '').trim() : '';
 
     // Skip footer/summary rows like "Нийт дүн", "Total", "Opening Balance", "Closing Balance" when there's no valid date
     const firstNonEmpty = row.find((c) => c.trim().length > 0)?.trim() ?? '';
@@ -1059,32 +1397,75 @@ export function buildImportPreviewRows(params: {
       continue;
     }
 
+    // Compute balance delta if available (exact mathematical ground truth for Khan Bank & Google Sheets!)
+    let balanceDelta: number | null = null;
+    if (begBalCol >= 0 && endBalCol >= 0) {
+      const begVal = parseCsvAmount(row[begBalCol] ?? '');
+      const endVal = parseCsvAmount(row[endBalCol] ?? '');
+      if (begVal !== null && endVal !== null) {
+        balanceDelta = Math.round((endVal - begVal) * 100) / 100;
+      }
+    } else if (endBalCol >= 0 && rowBalances[idx] !== null) {
+      // Compare against chronologically prior row's ending balance
+      const step = chronoDir === 'desc' ? 1 : -1;
+      for (let prev = idx + step; prev >= 0 && prev < rows.length; prev += step) {
+        if (rowBalances[prev] !== null && normalizeCsvDate(rows[prev][mapping.dateCol] ?? '')) {
+          balanceDelta = Math.round((rowBalances[idx]! - rowBalances[prev]!) * 100) / 100;
+          break;
+        }
+      }
+    }
+
     let baseType: 'income' | 'expense' = 'expense';
     let resolvedAmount: number | null = null;
 
     if (mapping.debitCol >= 0 || mapping.creditCol >= 0) {
       const debitVal = mapping.debitCol >= 0 ? parseCsvAmount(row[mapping.debitCol] ?? '') : null;
       const creditVal = mapping.creditCol >= 0 ? parseCsvAmount(row[mapping.creditCol] ?? '') : null;
-      if (creditVal !== null && Math.abs(creditVal) > 0 && (!debitVal || Math.abs(debitVal) === 0)) {
+      const debitAbs = debitVal !== null ? Math.abs(debitVal) : 0;
+      const creditAbs = creditVal !== null ? Math.abs(creditVal) : 0;
+
+      if (creditAbs > 0 && debitAbs === 0) {
         baseType = 'income';
-        resolvedAmount = Math.abs(creditVal);
-      } else if (debitVal !== null && Math.abs(debitVal) > 0) {
+        resolvedAmount = creditAbs;
+      } else if (debitAbs > 0 && creditAbs === 0) {
         baseType = 'expense';
-        resolvedAmount = Math.abs(debitVal);
+        resolvedAmount = debitAbs;
+      } else if (debitAbs > 0 && creditAbs > 0) {
+        // Rare edge case where both columns have values — use balanceDelta if available
+        if (balanceDelta !== null && Math.abs(Math.abs(balanceDelta) - creditAbs) < Math.abs(Math.abs(balanceDelta) - debitAbs)) {
+          baseType = 'income';
+          resolvedAmount = creditAbs;
+        } else {
+          baseType = 'expense';
+          resolvedAmount = debitAbs;
+        }
       }
     }
 
     if (resolvedAmount === null && mapping.amountCol >= 0) {
       const amtVal = parseCsvAmount(row[mapping.amountCol] ?? '');
       if (amtVal !== null && amtVal !== 0) {
-        if (/(income|credit|кредит|\bcr\b|deposit|орлого|\+)/i.test(rawType)) {
-          baseType = 'income';
-        } else if (/(expense|debit|дебит|\bdr\b|withdrawal|зарлага|-)/i.test(rawType)) {
+        const absAmt = Math.abs(amtVal);
+        const explicitType = resolveTypeFromTypeCell(rawType);
+        const tolerance = Math.max(1, absAmt * 0.02);
+
+        if (explicitType) {
+          baseType = explicitType;
+        } else if (amtVal < 0) {
+          // Explicit negative sign is always an expense
           baseType = 'expense';
+        } else if (
+          balanceDelta !== null &&
+          Math.abs(balanceDelta) > 0.0001 &&
+          Math.abs(Math.abs(balanceDelta) - absAmt) <= tolerance
+        ) {
+          // Unsigned positive amount reconciled against Beginning/Ending balance (exact Khan Bank Google Sheets fix!)
+          baseType = balanceDelta > 0 ? 'income' : 'expense';
         } else {
           baseType = amtVal > 0 ? 'income' : 'expense';
         }
-        resolvedAmount = Math.abs(amtVal);
+        resolvedAmount = absAmt;
       }
     }
 

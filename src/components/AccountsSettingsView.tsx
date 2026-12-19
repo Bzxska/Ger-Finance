@@ -14,7 +14,6 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
-  Sun,
   Trash2,
   Upload,
   X,
@@ -882,7 +881,7 @@ export function AccountsSettingsView({
               <div
                 role="group"
                 aria-label={t.preferredTheme}
-                className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
+                className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
               >
                 <button
                   type="button"
@@ -896,19 +895,6 @@ export function AccountsSettingsView({
                 >
                   <Moon className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{tAll.nav.darkMode}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeTheme('light')}
-                  aria-pressed={theme === 'light'}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-                    theme === 'light'
-                      ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
-                      : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
-                  }`}
-                >
-                  <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{tAll.nav.lightMode}</span>
                 </button>
                 <button
                   type="button"

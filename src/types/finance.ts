@@ -2,7 +2,7 @@ export type CurrencyCode = 'USD' | 'MNT' | 'EUR' | 'CNY';
 
 export type LanguageCode = 'en' | 'mn';
 
-export type ThemeMode = 'dark' | 'light' | 'glass';
+export type ThemeMode = 'dark' | 'glass';
 
 export type BankCode =
   | 'khan'

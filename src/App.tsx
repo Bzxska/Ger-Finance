@@ -75,9 +75,9 @@ export default function App() {
 
   const t = getTranslations(ws.language);
 
-  const openNewTx = () => {
+  const openNewTx = (prefill?: Partial<TransactionInput>) => {
     setEditingTx(null);
-    setPrefillTx(null);
+    setPrefillTx(prefill ?? null);
     setTxModalOpen(true);
   };
 
@@ -196,7 +196,7 @@ export default function App() {
       <SidebarLayout
         activeTab={activeTab}
         onSelectTab={setActiveTab}
-        onQuickAdd={openNewTx}
+        onQuickAdd={() => openNewTx()}
         userDisplayName={ws.user.displayName}
         userEmail={ws.user.email}
         userPhotoUrl={ws.user.photoURL}
@@ -230,6 +230,7 @@ export default function App() {
             onViewAllTransactions={() => setActiveTab('transactions')}
             onManageSubscriptions={() => setActiveTab('subscriptions')}
             onManageGoalsLoans={() => setActiveTab('goals')}
+            onManageAccounts={() => setActiveTab('accounts')}
             onRecordSubscriptionPayment={openRecordSubscriptionPayment}
             onDrillDownTransactions={handleDrillDownTransactions}
           />
@@ -251,7 +252,7 @@ export default function App() {
             onChangePeriodMode={setPeriodMode}
             onChangeMonth={setSelectedMonth}
             onChangeWeekStartISO={setSelectedWeekStartISO}
-            onAddTransaction={openNewTx}
+            onAddTransaction={() => openNewTx()}
             onEditTransaction={openEditTx}
             onRequestDeleteTransaction={setPendingDeleteTx}
             onImportTransactionsBatch={ws.handleImportTransactionsBatch}

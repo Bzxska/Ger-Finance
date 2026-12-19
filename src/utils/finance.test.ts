@@ -774,14 +774,14 @@ test('CSV export formats categorized transfers and JSON backup v2 roundtrips the
     [{ id: 'cat_food', uid: 'u1', categoryId: 'cat_food', limit: 600 }],
     [sub],
     'mn',
-    'light'
+    'glass'
   );
   const parsed = parseAndValidateBackupJSON(JSON.stringify(payload));
   assert.equal(parsed.ok, true);
   if (parsed.ok) {
     assert.equal(parsed.data.currency, 'MNT');
     assert.equal(parsed.data.language, 'mn');
-    assert.equal(parsed.data.theme, 'light');
+    assert.equal(parsed.data.theme, 'glass');
     assert.equal(parsed.data.accounts[0].bankName, 'khan');
     assert.equal(parsed.data.accounts[0].customBankName, '');
     assert.equal(parsed.data.accounts[0].accountNumber, '5021 4892 10');

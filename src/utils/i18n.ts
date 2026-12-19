@@ -43,6 +43,13 @@ export interface Translations {
     lightMode: string;
     glassMode: string;
     signOut: string;
+    groupOverview: string;
+    groupPlanning: string;
+    groupWorkspace: string;
+    mobileMore: string;
+    moreMenuTitle: string;
+    profileMenuTitle: string;
+    closeMenu: string;
   };
   business: {
     title: string;
@@ -203,6 +210,23 @@ export interface Translations {
     availableAfterGoalsLabel: string;
     assetsMinusDebtSummary: (assets: string, debt: string) => string;
     openGoalsTab: string;
+    myAccountsTitle: string;
+    manageAccountsAction: string;
+    noAccountsYet: string;
+    quickExpenseBtn: string;
+    quickIncomeBtn: string;
+    quickTransferBtn: string;
+    cashFlowTrendTitle: string;
+    tabSpending: string;
+    tabStructure: string;
+    tabWealth: string;
+    mobileTabTrend: string;
+    mobileTabBreakdown: string;
+    mobileTabAccounts: string;
+    mobileTabHealth: string;
+    savingsRateLabel: string;
+    hideBalances: string;
+    showBalances: string;
   };
   transactions: {
     title: string;
@@ -822,6 +846,13 @@ export const EN_DICT: Translations = {
     lightMode: 'Light',
     glassMode: 'Glass',
     signOut: 'Sign out',
+    groupOverview: 'Overview',
+    groupPlanning: 'Planning',
+    groupWorkspace: 'Workspace',
+    mobileMore: 'More',
+    moreMenuTitle: 'Workspace & Planning',
+    profileMenuTitle: 'Account & Preferences',
+    closeMenu: 'Close',
   },
   business: {
     title: 'Side Hustle & Business Finances',
@@ -1016,6 +1047,23 @@ export const EN_DICT: Translations = {
     availableAfterGoalsLabel: 'Unallocated Cash',
     assetsMinusDebtSummary: (assets, debt) => `Assets ${assets} · Debt -${debt}`,
     openGoalsTab: 'Manage Goals & Loans',
+    myAccountsTitle: 'My Accounts',
+    manageAccountsAction: 'Manage',
+    noAccountsYet: 'No active accounts yet',
+    quickExpenseBtn: 'Expense',
+    quickIncomeBtn: 'Income',
+    quickTransferBtn: 'Transfer',
+    cashFlowTrendTitle: 'Cash Flow Trend',
+    tabSpending: 'Spending',
+    tabStructure: 'Fixed Split',
+    tabWealth: 'Goals & Debt',
+    mobileTabTrend: 'Trend',
+    mobileTabBreakdown: 'Spending',
+    mobileTabAccounts: 'Accounts',
+    mobileTabHealth: 'Health',
+    savingsRateLabel: 'Savings rate',
+    hideBalances: 'Hide balances',
+    showBalances: 'Show balances',
   },
   transactions: {
     title: 'Transactions Ledger',
@@ -1545,7 +1593,7 @@ export const EN_DICT: Translations = {
     languageUpdatedDesc: 'Interface switched to English.',
     themeUpdated: 'Appearance updated',
     themeUpdatedDesc: (theme) =>
-      `Switched to ${theme === 'dark' ? 'Dark' : theme === 'glass' ? 'Glass' : 'Light'} mode.`,
+      `Switched to ${theme === 'glass' ? 'Glass' : 'Dark'} mode.`,
     paydayUpdated: 'Payday cycle updated',
     paydayUpdatedDesc: (day) =>
       day === 1 ? 'Monthly cycle set to Calendar Month (Day 1).' : `Monthly cycle now begins on day ${day}.`,
@@ -1659,6 +1707,13 @@ export const MN_DICT: Translations = {
     lightMode: 'Цагаан',
     glassMode: 'Шилэн',
     signOut: 'Гарах',
+    groupOverview: 'Ерөнхий',
+    groupPlanning: 'Төлөвлөлт',
+    groupWorkspace: 'Удирдлага',
+    mobileMore: 'Бусад',
+    moreMenuTitle: 'Цэс ба Төлөвлөлт',
+    profileMenuTitle: 'Хэрэглэгч ба Харагдац',
+    closeMenu: 'Хаах',
   },
   business: {
     title: 'Бизнес ба Хобби төслийн санхүү',
@@ -1851,6 +1906,23 @@ export const MN_DICT: Translations = {
     availableAfterGoalsLabel: 'Чөлөөт үлдэгдэл',
     assetsMinusDebtSummary: (assets, debt) => `Хөрөнгө ${assets} · Зээл -${debt}`,
     openGoalsTab: 'Удирдах',
+    myAccountsTitle: 'Миний данснууд',
+    manageAccountsAction: 'Удирдах',
+    noAccountsYet: 'Идэвхтэй данс бүртгэгдээгүй байна',
+    quickExpenseBtn: 'Зарлага',
+    quickIncomeBtn: 'Орлого',
+    quickTransferBtn: 'Шилжүүлэг',
+    cashFlowTrendTitle: 'Мөнгөн урсгалын чиг хандлага',
+    tabSpending: 'Зардал',
+    tabStructure: 'Бүтэц',
+    tabWealth: 'Зорилго ба Зээл',
+    mobileTabTrend: 'Чиг хандлага',
+    mobileTabBreakdown: 'Зардал',
+    mobileTabAccounts: 'Данс',
+    mobileTabHealth: 'Төлөв',
+    savingsRateLabel: 'Хадгаламжийн хувь',
+    hideBalances: 'Дүнг нуух',
+    showBalances: 'Дүнг харуулах',
   },
   transactions: {
     title: 'Гүйлгээний дэвтэр',
@@ -2380,7 +2452,7 @@ export const MN_DICT: Translations = {
     languageUpdatedDesc: 'Програмын хэл Монгол боллоо.',
     themeUpdated: 'Харагдац шинэчлэгдлээ',
     themeUpdatedDesc: (theme) =>
-      `${theme === 'dark' ? 'Харанхуй' : theme === 'glass' ? 'Шилэн' : 'Цагаан'} горим идэвхжилээ.`,
+      `${theme === 'glass' ? 'Шилэн' : 'Харанхуй'} горим идэвхжилээ.`,
     paydayUpdated: 'Цалингийн мөчлөг шинэчлэгдлээ',
     paydayUpdatedDesc: (day) =>
       day === 1 ? 'Сарын мөчлөг 1-ний өдрөөр тохируулагдлаа.' : `Сарын мөчлөг ${day}-нд эхлэхээр тохируулагдлаа.`,
