@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AccountsSettingsView } from './components/AccountsSettingsView';
 import { AuthScreen } from './components/AuthScreen';
 import { BusinessView } from './components/BusinessView';
@@ -15,7 +15,15 @@ import { DashboardSkeleton } from './components/SkeletonLoader';
 import { ToastContainer } from './components/ToastContainer';
 import { TransactionModal } from './components/TransactionModal';
 import { TransactionsView } from './components/TransactionsView';
+import { CalendarView } from './components/planner/CalendarView';
+import { CommandPalette } from './components/planner/CommandPalette';
+import { EventModal } from './components/planner/EventModal';
+import { NotesView } from './components/planner/NotesView';
+import { QuickAddMenu } from './components/planner/QuickAddMenu';
+import { TasksView } from './components/planner/TasksView';
+import { TodayHubView } from './components/planner/TodayHubView';
 import { useFinanceWorkspace } from './hooks/useFinanceWorkspace';
+import { usePlannerWorkspace } from './hooks/usePlannerWorkspace';
 import {
   Account,
   BackupPayload,
@@ -29,6 +37,7 @@ import {
   TransactionInput,
   ViewTab,
 } from './types/finance';
+import { PlannerEvent, PlannerEventInput } from './types/planner';
 import {
   convertCurrency,
   getCycleMonthKey,
@@ -39,9 +48,16 @@ import {
 import { getTranslations } from './utils/i18n';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<ViewTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<ViewTab>('today');
   const ws = useFinanceWorkspace({
     onNavigateToSubscriptions: () => setActiveTab('subscriptions'),
+  });
+
+  const planner = usePlannerWorkspace({
+    authReady: ws.authReady,
+    uid: ws.user?.uid ?? null,
+    language: ws.language,
+    pushToast: ws.pushToast,
   });
 
   const [txFilterRequest, setTxFilterRequest] = useState<{
@@ -57,11 +73,23 @@ export default function App() {
     getWeekStartISO(new Date())
   );
 
+  // Transaction Modal
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [prefillTx, setPrefillTx] = useState<Partial<TransactionInput> | null>(null);
   const [savingTx, setSavingTx] = useState(false);
 
+  // Planner Modals & Cross-Linking State
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [eventModalOpen, setEventModalOpen] = useState(false);
+  const [editingEvent, setEditingEvent] = useState<PlannerEvent | null>(null);
+  const [prefillEvent, setPrefillEvent] = useState<Partial<PlannerEventInput> | null>(null);
+  const [savingEvent, setSavingEvent] = useState(false);
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+  const [calendarFocusDate, setCalendarFocusDate] = useState<string | undefined>(undefined);
+
+  // Confirm Dialogs
   const [pendingDeleteTx, setPendingDeleteTx] = useState<Transaction | null>(null);
   const [pendingDeleteBudget, setPendingDeleteBudget] = useState<{
     budget: Budget;
@@ -75,6 +103,18 @@ export default function App() {
 
   const t = getTranslations(ws.language);
 
+  // Global Cmd+K / Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const openNewTx = (prefill?: Partial<TransactionInput>) => {
     setEditingTx(null);
     setPrefillTx(prefill ?? null);
@@ -85,6 +125,43 @@ export default function App() {
     setEditingTx(tx);
     setPrefillTx(null);
     setTxModalOpen(true);
+  };
+
+  const openNewEvent = (prefill?: Partial<PlannerEventInput>) => {
+    setEditingEvent(null);
+    setPrefillEvent(prefill ?? null);
+    setEventModalOpen(true);
+  };
+
+  const openEditEvent = (event: PlannerEvent) => {
+    setEditingEvent(event);
+    setPrefillEvent(null);
+    setEventModalOpen(true);
+  };
+
+  const handleSaveEvent = async (input: PlannerEventInput, existingId?: string) => {
+    setSavingEvent(true);
+    try {
+      await planner.handleSaveEvent(input, existingId);
+      setEventModalOpen(false);
+      setEditingEvent(null);
+      setPrefillEvent(null);
+    } finally {
+      setSavingEvent(false);
+    }
+  };
+
+  const openNoteById = (noteId: string) => {
+    setSelectedNoteId(noteId);
+    setActiveTab('notes');
+  };
+
+  const handleCreateAndOpenNote = async () => {
+    const id = await planner.handleCreateNote();
+    if (id) {
+      setSelectedNoteId(id);
+      setActiveTab('notes');
+    }
   };
 
   const openRecordSubscriptionPayment = (sub: Subscription) => {
@@ -196,7 +273,8 @@ export default function App() {
       <SidebarLayout
         activeTab={activeTab}
         onSelectTab={setActiveTab}
-        onQuickAdd={() => openNewTx()}
+        onQuickAdd={() => setQuickAddOpen(true)}
+        onOpenCommandPalette={() => setCommandOpen(true)}
         userDisplayName={ws.user.displayName}
         userEmail={ws.user.email}
         userPhotoUrl={ws.user.photoURL}
@@ -207,6 +285,84 @@ export default function App() {
       >
         {ws.loadingData ? (
           <DashboardSkeleton />
+        ) : activeTab === 'today' ? (
+          <TodayHubView
+            userDisplayName={ws.user.displayName}
+            events={planner.events}
+            tasks={planner.tasks}
+            notes={planner.notes}
+            accounts={ws.accounts}
+            transactions={ws.transactions}
+            subscriptions={ws.subscriptions}
+            goals={ws.goals}
+            loans={ws.loans}
+            currency={ws.currency}
+            exchangeRates={ws.exchangeRates}
+            paydayDay={ws.paydayDay}
+            language={ws.language}
+            onCreateEvent={openNewEvent}
+            onEditEvent={openEditEvent}
+            onToggleEventCompleted={planner.handleToggleEventCompleted}
+            onQuickAddTask={planner.handleQuickAddTask}
+            onUpdateTaskStatus={planner.handleUpdateTaskStatus}
+            onScheduleTaskOnCalendar={planner.handleScheduleTaskOnCalendar}
+            onCreateNote={planner.handleCreateNote}
+            onSaveNote={planner.handleSaveNote}
+            onOpenNote={openNoteById}
+            onOpenCalendar={() => setActiveTab('calendar')}
+            onOpenTasks={() => setActiveTab('tasks')}
+            onOpenFinance={() => setActiveTab('dashboard')}
+            onQuickAddTransaction={() => openNewTx()}
+            onRecordSubscriptionPayment={openRecordSubscriptionPayment}
+          />
+        ) : activeTab === 'calendar' ? (
+          <CalendarView
+            events={planner.events}
+            tasks={planner.tasks}
+            notes={planner.notes}
+            subscriptions={ws.subscriptions}
+            loans={ws.loans}
+            goals={ws.goals}
+            currency={ws.currency}
+            exchangeRates={ws.exchangeRates}
+            language={ws.language}
+            initialDateISO={calendarFocusDate}
+            onCreateEvent={openNewEvent}
+            onEditEvent={openEditEvent}
+            onToggleEventCompleted={planner.handleToggleEventCompleted}
+            onRecordSubscriptionPayment={openRecordSubscriptionPayment}
+            onOpenNote={openNoteById}
+            onOpenTasks={() => setActiveTab('tasks')}
+            onExportICS={planner.handleExportICS}
+          />
+        ) : activeTab === 'tasks' ? (
+          <TasksView
+            tasks={planner.tasks}
+            notes={planner.notes}
+            language={ws.language}
+            onSaveTask={planner.handleSaveTask}
+            onQuickAddTask={planner.handleQuickAddTask}
+            onUpdateTaskStatus={planner.handleUpdateTaskStatus}
+            onUpdateTaskChecklist={planner.handleUpdateTaskChecklist}
+            onDeleteTask={planner.handleDeleteTask}
+            onScheduleTaskOnCalendar={planner.handleScheduleTaskOnCalendar}
+            onOpenNote={openNoteById}
+          />
+        ) : activeTab === 'notes' ? (
+          <NotesView
+            notes={planner.notes}
+            language={ws.language}
+            initialSelectedNoteId={selectedNoteId}
+            onCreateNote={planner.handleCreateNote}
+            onSaveNote={planner.handleSaveNote}
+            onTogglePinned={planner.handleToggleNotePinned}
+            onDeleteNote={planner.handleDeleteNote}
+            onExportMarkdown={planner.handleExportNoteMarkdown}
+            onJumpToCalendarDate={(dateISO) => {
+              setCalendarFocusDate(dateISO);
+              setActiveTab('calendar');
+            }}
+          />
         ) : activeTab === 'dashboard' ? (
           <DashboardView
             accounts={ws.accounts}
@@ -407,6 +563,54 @@ export default function App() {
           />
         )}
       </SidebarLayout>
+
+      {/* Quick Create Menu */}
+      <QuickAddMenu
+        open={quickAddOpen}
+        language={ws.language}
+        onClose={() => setQuickAddOpen(false)}
+        onNewEvent={() => openNewEvent()}
+        onNewTask={() => setActiveTab('tasks')}
+        onNewNote={handleCreateAndOpenNote}
+        onNewTransaction={() => openNewTx()}
+      />
+
+      {/* Global Command Palette (Cmd+K / Ctrl+K) */}
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        language={ws.language}
+        events={planner.events}
+        tasks={planner.tasks}
+        notes={planner.notes}
+        onSelectTab={setActiveTab}
+        onOpenNote={openNoteById}
+        onEditEvent={openEditEvent}
+        onCreateEvent={() => openNewEvent()}
+        onCreateTask={() => setActiveTab('tasks')}
+        onCreateNote={handleCreateAndOpenNote}
+        onCreateTransaction={() => openNewTx()}
+      />
+
+      {/* Calendar Event Modal */}
+      <EventModal
+        open={eventModalOpen}
+        editingEvent={editingEvent}
+        prefill={prefillEvent}
+        notes={planner.notes}
+        language={ws.language}
+        saving={savingEvent}
+        onSave={handleSaveEvent}
+        onDelete={planner.handleDeleteEvent}
+        onOpenNote={openNoteById}
+        onClose={() => {
+          if (!savingEvent) {
+            setEventModalOpen(false);
+            setEditingEvent(null);
+            setPrefillEvent(null);
+          }
+        }}
+      />
 
       <TransactionModal
         open={txModalOpen}

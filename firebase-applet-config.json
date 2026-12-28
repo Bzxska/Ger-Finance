@@ -1,12 +1,12 @@
 {
-  "projectId": "autonomous-zucchini-w7cdj",
-  "appId": "1:319040095534:web:59522f0a9fb9db866166bf",
-  "apiKey": "AIzaSyCSUslWl3_-p05-Do_R5CA_QoHpqfSNnVY",
-  "authDomain": "autonomous-zucchini-w7cdj.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-8809449d-97fd-45a7-8536-b10a4ae5821e",
-  "storageBucket": "autonomous-zucchini-w7cdj.firebasestorage.app",
-  "messagingSenderId": "319040095534",
+  "projectId": "ger-finance",
+  "appId": "1:1098548243523:web:11cc31a708496c17f0f8f6",
+  "apiKey": "AIzaSyBkaVwNBkuk21CJ_nujwH56hed3m9Xd3w0",
+  "authDomain": "ger-finance.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-gerfinance-0ee3334e-4a27-4230-a77e-a167ed38c9d7",
+  "storageBucket": "ger-finance.firebasestorage.app",
+  "messagingSenderId": "1098548243523",
   "measurementId": "",
-  "oAuthClientId": "319040095534-87rnjlmm4c7ssvu6hv1dlssabdl3b26p.apps.googleusercontent.com",
+  "oAuthClientId": "1098548243523-1hh87thtkoi45niq0029qnm05q7dvbkq.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

@@ -109,6 +109,80 @@ service cloud.firestore {
       return cat is string && cat in ['sales', 'services', 'consulting', 'digital', 'retainer', 'software', 'marketing', 'supplies', 'contractors', 'other'];
     }
 
+    function isValidCalendarCategory(cat) {
+      return cat is string && cat in ['personal', 'work', 'focus', 'health', 'finance', 'social'];
+    }
+
+    function isValidEventRepeat(rep) {
+      return rep is string && rep in ['none', 'daily', 'weekly', 'monthly'];
+    }
+
+    function isValidTaskStatus(st) {
+      return st is string && st in ['todo', 'in_progress', 'done'];
+    }
+
+    function isValidTaskPriority(pr) {
+      return pr is string && pr in ['low', 'medium', 'high', 'urgent'];
+    }
+
+    function isValidNoteFolder(folder) {
+      return folder is string && folder in ['general', 'projects', 'meetings', 'journal', 'finance', 'wiki'];
+    }
+
+    function isValidTimeStr(t) {
+      return t is string && (t == '' || (t.size() == 5 && t.matches('^([01]\\d|2[0-3]):[0-5]\\d$')));
+    }
+
+    function isValidOptionalDateStr(d) {
+      return d is string && (d == '' || (d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$')));
+    }
+
+    function isValidTagsList(tags) {
+      return tags is list
+        && tags.size() <= 8
+        && (tags.size() == 0 || (tags[0] is string && tags[0].size() >= 1 && tags[0].size() <= 32));
+    }
+
+    function isValidChecklist(items) {
+      return items is list
+        && items.size() <= 20
+        && (
+          items.size() == 0
+          || (
+            items[0] is map
+            && items[0].keys().hasAll(['id', 'text', 'done'])
+            && items[0].keys().hasOnly(['id', 'text', 'done'])
+            && items[0].id is string
+            && items[0].id.size() >= 1
+            && items[0].id.size() <= 64
+            && items[0].text is string
+            && items[0].text.size() <= 200
+            && items[0].done is bool
+          )
+        );
+    }
+
+    function isValidNoteBlocks(blocks) {
+      return blocks is list
+        && blocks.size() <= 120
+        && (
+          blocks.size() == 0
+          || (
+            blocks[0] is map
+            && blocks[0].keys().hasAll(['id', 'type', 'content'])
+            && blocks[0].keys().hasOnly(['id', 'type', 'content', 'checked'])
+            && blocks[0].id is string
+            && blocks[0].id.size() >= 1
+            && blocks[0].id.size() <= 64
+            && blocks[0].type is string
+            && blocks[0].type in ['paragraph', 'h1', 'h2', 'h3', 'todo', 'bullet', 'numbered', 'callout', 'quote', 'code', 'divider']
+            && blocks[0].content is string
+            && blocks[0].content.size() <= 4000
+            && (!('checked' in blocks[0]) || blocks[0].checked is bool)
+          )
+        );
+    }
+
     // --- Entity Validation Blueprints ---
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'currency', 'initialized', 'createdAt', 'updatedAt'])
@@ -404,6 +478,92 @@ service cloud.firestore {
         && (!('mirrorToLedger' in data) || data.mirrorToLedger is bool)
         && data.notes is string
         && data.notes.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlannerEvent(data, userId) {
+      return data.keys().hasAll(['uid', 'title', 'date', 'endDate', 'startTime', 'endTime', 'allDay', 'calendar', 'repeat', 'location', 'notes', 'linkedNoteId', 'linkedTaskId', 'completed', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'title', 'date', 'endDate', 'startTime', 'endTime', 'allDay', 'calendar', 'repeat', 'location', 'notes', 'linkedNoteId', 'linkedTaskId', 'completed', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && data.date is string
+        && data.date.size() == 10
+        && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isValidOptionalDateStr(data.endDate)
+        && isValidTimeStr(data.startTime)
+        && isValidTimeStr(data.endTime)
+        && data.allDay is bool
+        && isValidCalendarCategory(data.calendar)
+        && isValidEventRepeat(data.repeat)
+        && data.location is string
+        && data.location.size() <= 120
+        && data.notes is string
+        && data.notes.size() <= 1000
+        && data.linkedNoteId is string
+        && data.linkedNoteId.size() <= 128
+        && (data.linkedNoteId == '' || isValidId(data.linkedNoteId))
+        && data.linkedTaskId is string
+        && data.linkedTaskId.size() <= 128
+        && (data.linkedTaskId == '' || isValidId(data.linkedTaskId))
+        && data.completed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlannerTask(data, userId) {
+      return data.keys().hasAll(['uid', 'title', 'description', 'status', 'priority', 'dueDate', 'dueTime', 'project', 'tags', 'checklist', 'linkedNoteId', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'title', 'description', 'status', 'priority', 'dueDate', 'dueTime', 'project', 'tags', 'checklist', 'linkedNoteId', 'order', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 160
+        && data.description is string
+        && data.description.size() <= 1000
+        && isValidTaskStatus(data.status)
+        && isValidTaskPriority(data.priority)
+        && isValidOptionalDateStr(data.dueDate)
+        && isValidTimeStr(data.dueTime)
+        && data.project is string
+        && data.project.size() <= 60
+        && isValidTagsList(data.tags)
+        && isValidChecklist(data.checklist)
+        && data.linkedNoteId is string
+        && data.linkedNoteId.size() <= 128
+        && (data.linkedNoteId == '' || isValidId(data.linkedNoteId))
+        && data.order is number
+        && data.order >= -1000000
+        && data.order <= 1000000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlannerNote(data, userId) {
+      return data.keys().hasAll(['uid', 'title', 'icon', 'folder', 'parentId', 'pinned', 'archived', 'tags', 'linkedDate', 'blocks', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'title', 'icon', 'folder', 'parentId', 'pinned', 'archived', 'tags', 'linkedDate', 'blocks', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 140
+        && data.icon is string
+        && data.icon.size() <= 24
+        && isValidNoteFolder(data.folder)
+        && data.parentId is string
+        && data.parentId.size() <= 128
+        && (data.parentId == '' || isValidId(data.parentId))
+        && data.pinned is bool
+        && data.archived is bool
+        && isValidTagsList(data.tags)
+        && isValidOptionalDateStr(data.linkedDate)
+        && isValidNoteBlocks(data.blocks)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -739,6 +899,84 @@ service cloud.firestore {
           && (incoming().ventureId == '' || existsAfter(/databases/$(database)/documents/users/$(userId)/ventures/$(incoming().ventureId)))
           && (!('accountId' in incoming()) || incoming().accountId == '' || existsAfter(/databases/$(database)/documents/users/$(userId)/accounts/$(incoming().accountId)));
         allow delete: if isValidId(userId) && isValidId(expenseId) && isVerifiedOwner(userId);
+      }
+
+      match /plannerEvents/{eventId} {
+        allow get: if isValidId(userId) && isValidId(eventId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(eventId)
+          && isVerifiedOwner(userId)
+          && isValidPlannerEvent(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId);
+        allow update: if isValidId(userId)
+          && isValidId(eventId)
+          && isVerifiedOwner(userId)
+          && isValidPlannerEvent(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'date', 'endDate', 'startTime', 'endTime', 'allDay', 'calendar', 'repeat', 'location', 'notes', 'linkedNoteId', 'linkedTaskId', 'completed', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['date', 'startTime', 'endTime', 'allDay', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(eventId) && isVerifiedOwner(userId);
+      }
+
+      match /plannerTasks/{taskId} {
+        allow get: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(taskId)
+          && isVerifiedOwner(userId)
+          && isValidPlannerTask(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId);
+        allow update: if isValidId(userId)
+          && isValidId(taskId)
+          && isVerifiedOwner(userId)
+          && isValidPlannerTask(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'priority', 'dueDate', 'dueTime', 'project', 'tags', 'checklist', 'linkedNoteId', 'order', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['checklist', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['dueDate', 'dueTime', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(taskId) && isVerifiedOwner(userId);
+      }
+
+      match /plannerNotes/{noteId} {
+        allow get: if isValidId(userId) && isValidId(noteId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(noteId)
+          && isVerifiedOwner(userId)
+          && isValidPlannerNote(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId);
+        allow update: if isValidId(userId)
+          && isValidId(noteId)
+          && isVerifiedOwner(userId)
+          && isValidPlannerNote(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'icon', 'folder', 'parentId', 'pinned', 'archived', 'tags', 'linkedDate', 'blocks', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['archived', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['blocks', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'blocks', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(noteId) && isVerifiedOwner(userId);
       }
     }
   }

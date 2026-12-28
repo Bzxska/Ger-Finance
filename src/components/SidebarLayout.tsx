@@ -2,8 +2,11 @@ import { ReactNode, useEffect, useState } from 'react';
 import {
   ArrowLeftRight,
   Briefcase,
+  Calendar,
   CalendarClock,
+  CheckSquare,
   CreditCard,
+  FileText,
   Landmark,
   LayoutDashboard,
   LayoutGrid,
@@ -11,13 +14,16 @@ import {
   Moon,
   PieChart,
   Plus,
+  Search,
   Sparkles,
+  Sun,
   Target,
   TrendingUp,
   X,
 } from 'lucide-react';
 import { LanguageCode, ThemeMode, ViewTab } from '../types/finance';
 import { getTranslations } from '../utils/i18n';
+import { getPlannerTranslations } from '../utils/plannerI18n';
 import { GerLogo } from './GerLogo';
 import { PWAInstallButton } from './PWAInstallPrompt';
 
@@ -25,6 +31,7 @@ interface SidebarLayoutProps {
   activeTab: ViewTab;
   onSelectTab: (tab: ViewTab) => void;
   onQuickAdd: () => void;
+  onOpenCommandPalette: () => void;
   userDisplayName: string;
   userEmail: string;
   userPhotoUrl: string | null;
@@ -40,13 +47,14 @@ interface NavItemDef {
   label: string;
   shortLabel: string;
   icon: typeof LayoutDashboard;
-  group: 'overview' | 'planning' | 'workspace';
+  group: 'planner' | 'finance' | 'workspace';
 }
 
 export function SidebarLayout({
   activeTab,
   onSelectTab,
   onQuickAdd,
+  onOpenCommandPalette,
   userDisplayName,
   userEmail,
   userPhotoUrl,
@@ -60,6 +68,7 @@ export function SidebarLayout({
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
   const t = getTranslations(language);
+  const pt = getPlannerTranslations(language);
 
   useEffect(() => {
     if (!moreSheetOpen && !profileSheetOpen) return;
@@ -75,53 +84,81 @@ export function SidebarLayout({
 
   const navItems: NavItemDef[] = [
     {
+      id: 'today',
+      label: pt.nav.today,
+      shortLabel: pt.nav.mobileToday,
+      icon: Sun,
+      group: 'planner',
+    },
+    {
+      id: 'calendar',
+      label: pt.nav.calendar,
+      shortLabel: pt.nav.mobileCalendar,
+      icon: Calendar,
+      group: 'planner',
+    },
+    {
+      id: 'tasks',
+      label: pt.nav.tasks,
+      shortLabel: pt.nav.mobileTasks,
+      icon: CheckSquare,
+      group: 'planner',
+    },
+    {
+      id: 'notes',
+      label: pt.nav.notes,
+      shortLabel: pt.nav.mobileNotes,
+      icon: FileText,
+      group: 'planner',
+    },
+    {
       id: 'dashboard',
-      label: t.nav.dashboard,
+      label: pt.nav.financeDashboard,
       shortLabel: t.nav.mobileDashboard,
       icon: LayoutDashboard,
-      group: 'overview',
+      group: 'finance',
     },
     {
       id: 'transactions',
       label: t.nav.transactions,
       shortLabel: t.nav.mobileLedger,
       icon: ArrowLeftRight,
-      group: 'overview',
+      group: 'finance',
     },
     {
       id: 'budgets',
       label: t.nav.budgets,
       shortLabel: t.nav.mobileBudgets,
       icon: PieChart,
-      group: 'overview',
+      group: 'finance',
     },
     {
       id: 'subscriptions',
       label: t.nav.subscriptions,
       shortLabel: t.nav.mobileSubscriptions,
       icon: CalendarClock,
-      group: 'planning',
+      group: 'finance',
     },
     {
       id: 'recurring_income',
       label: t.nav.recurringIncome,
       shortLabel: t.nav.mobileRecurringIncome,
       icon: TrendingUp,
-      group: 'planning',
+      group: 'finance',
     },
     {
       id: 'goals',
       label: t.nav.goals,
       shortLabel: t.nav.mobileGoals,
       icon: Target,
-      group: 'planning',
+      group: 'finance',
     },
     {
       id: 'loans',
       label: t.nav.loans,
       shortLabel: t.nav.mobileLoans,
       icon: CreditCard,
-      group: 'planning',
+      group: 'finance',
     },
     {
       id: 'business',
@@ -141,23 +178,27 @@ export function SidebarLayout({
 
   const desktopGroups: Array<{ key: NavItemDef['group']; heading: string; items: NavItemDef[] }> = [
     {
-      key: 'overview',
-      heading: t.nav.groupOverview,
-      items: navItems.filter((i) => i.group === 'overview'),
+      key: 'planner',
+      heading: pt.nav.groupPlanner,
+      items: navItems.filter((i) => i.group === 'planner'),
     },
     {
-      key: 'planning',
-      heading: t.nav.groupPlanning,
-      items: navItems.filter((i) => i.group === 'planning'),
+      key: 'finance',
+      heading: pt.nav.groupFinance,
+      items: navItems.filter((i) => i.group === 'finance'),
     },
     {
       key: 'workspace',
-      heading: t.nav.groupWorkspace,
+      heading: pt.nav.groupWorkspace,
       items: navItems.filter((i) => i.group === 'workspace'),
     },
   ];
 
   const mobileMoreTabs: ViewTab[] = [
+    'tasks',
+    'dashboard',
+    'transactions',
+    'budgets',
     'subscriptions',
     'recurring_income',
     'goals',
@@ -185,25 +226,39 @@ export function SidebarLayout({
     <div className="relative min-h-screen bg-[var(--ger-canvas)] text-[var(--ger-ink-secondary)] flex flex-col lg:flex-row">
       {/* Desktop Left Sidebar */}
       <aside className="no-print relative z-20 hidden lg:flex lg:w-[252px] lg:shrink-0 lg:flex-col lg:justify-between border-r border-[var(--ger-border)] bg-[var(--ger-surface)] px-4 py-6 sticky top-0 h-screen overflow-y-auto">
-        <div className="space-y-5">
+        <div className="space-y-4">
           <div className="px-2">
             <GerLogo size="sm" showWordmark />
           </div>
 
-          <button
-            type="button"
-            onClick={onQuickAdd}
-            style={{ boxShadow: 'var(--ger-btn-shadow)' }}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--ger-btn-bg)] px-4 py-2.5 text-[13px] font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-all active:scale-[0.99] whitespace-nowrap cursor-pointer"
-          >
-            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">{t.nav.quickAdd}</span>
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={onQuickAdd}
+              style={{ boxShadow: 'var(--ger-btn-shadow)' }}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--ger-btn-bg)] px-4 py-2.5 text-[13px] font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] transition-all active:scale-[0.99] whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">{pt.nav.newMenuTitle}</span>
+            </button>
 
-          <nav aria-label="Main navigation" className="space-y-5 pt-0.5">
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              className="w-full flex items-center justify-between gap-2 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-xs text-[var(--ger-muted)] hover:border-[var(--ger-border-strong)] hover:text-[var(--ger-ink)] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-2 truncate">
+                <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{pt.nav.commandSearch}</span>
+              </span>
+              <span className="font-mono text-[10px] text-[var(--ger-subtle)] shrink-0">⌘K</span>
+            </button>
+          </div>
+
+          <nav aria-label="Main navigation" className="space-y-4 pt-1">
             {desktopGroups.map((group) => (
-              <div key={group.key} className="space-y-1">
-                <p className="px-3 text-[11px] font-medium text-[var(--ger-subtle)]">
+              <div key={group.key} className="space-y-0.5">
+                <p className="px-3 pb-1 text-[11px] font-medium text-[var(--ger-subtle)]">
                   {group.heading}
                 </p>
                 {group.items.map((item) => {
@@ -312,18 +367,18 @@ export function SidebarLayout({
         </div>
       </aside>
 
-      {/* Mobile Slim Top App Bar (52px — zero clutter) */}
+      {/* Mobile Slim Top App Bar */}
       <header className="no-print lg:hidden sticky top-0 z-30 flex h-[52px] items-center justify-between gap-3 border-b border-[var(--ger-border)] bg-[var(--ger-surface)]/95 backdrop-blur-md px-4">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
-            onClick={() => handleSelectMobileTab('dashboard')}
+            onClick={() => handleSelectMobileTab('today')}
             className="shrink-0 flex items-center cursor-pointer"
             aria-label={t.brandName}
           >
-            <GerLogo size="sm" showWordmark={activeTab === 'dashboard'} wordmarkClassName="text-[15px]" />
+            <GerLogo size="sm" showWordmark={activeTab === 'today'} wordmarkClassName="text-[15px]" />
           </button>
-          {activeTab !== 'dashboard' && currentNavItem ? (
+          {activeTab !== 'today' && currentNavItem ? (
             <>
               <span className="text-[var(--ger-border-strong)] select-none" aria-hidden="true">/</span>
               <span className="truncate font-display text-[15px] font-semibold text-[var(--ger-ink)]">
@@ -333,78 +388,85 @@ export function SidebarLayout({
           ) : null}
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setMoreSheetOpen(false);
-            setProfileSheetOpen((prev) => !prev);
-          }}
-          aria-label={t.nav.profileMenuTitle}
-          aria-expanded={profileSheetOpen}
-          className="flex h-10 w-10 items-center justify-center rounded-full shrink-0 hover:bg-[var(--ger-hover)] transition-colors cursor-pointer"
-        >
-          {userPhotoUrl && !imgError ? (
-            <img
-              src={userPhotoUrl}
-              alt={userDisplayName}
-              referrerPolicy="no-referrer"
-              onError={() => setImgError(true)}
-              className="h-8 w-8 rounded-full object-cover border border-[var(--ger-border-strong)]"
-            />
-          ) : (
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--ger-segment-active)] text-xs font-semibold text-[var(--ger-ink)] border border-[var(--ger-border-strong)]">
-              {initials}
-            </div>
-          )}
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            aria-label={pt.nav.commandSearch}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] hover:text-[var(--ger-ink)] cursor-pointer"
+          >
+            <Search className="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMoreSheetOpen(false);
+              setProfileSheetOpen((prev) => !prev);
+            }}
+            aria-label={t.nav.profileMenuTitle}
+            aria-expanded={profileSheetOpen}
+            className="flex h-10 w-10 items-center justify-center rounded-full shrink-0 hover:bg-[var(--ger-hover)] transition-colors cursor-pointer"
+          >
+            {userPhotoUrl && !imgError ? (
+              <img
+                src={userPhotoUrl}
+                alt={userDisplayName}
+                referrerPolicy="no-referrer"
+                onError={() => setImgError(true)}
+                className="h-8 w-8 rounded-full object-cover border border-[var(--ger-border-strong)]"
+              />
+            ) : (
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--ger-segment-active)] text-xs font-semibold text-[var(--ger-ink)] border border-[var(--ger-border-strong)]">
+                {initials}
+              </div>
+            )}
+          </button>
+        </div>
       </header>
 
       {/* Main Content Area */}
-      <main className="relative z-10 flex-1 min-w-0 px-4 py-5 pb-24 sm:px-6 lg:px-10 lg:py-8 lg:pb-12">
-        <div className="mx-auto max-w-6xl">{children}</div>
+      <main className="relative z-10 flex-1 min-w-0 px-4 py-5 pb-24 sm:px-6 lg:px-8 lg:py-8 lg:pb-12">
+        <div className="mx-auto max-w-7xl">{children}</div>
       </main>
 
-      {/* Mobile Native 5-Slot Bottom Tab Dock (h-[60px], thumb-zone ergonomic) */}
+      {/* Mobile Native 5-Slot Bottom Tab Dock */}
       <nav
         aria-label="Mobile navigation"
         className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-5 items-center h-[60px] border-t border-[var(--ger-border)] bg-[var(--ger-surface)]/95 backdrop-blur-md px-1"
       >
         <button
           type="button"
-          onClick={() => handleSelectMobileTab('dashboard')}
-          aria-current={activeTab === 'dashboard' ? 'page' : undefined}
+          onClick={() => handleSelectMobileTab('today')}
+          aria-current={activeTab === 'today' ? 'page' : undefined}
           className={`flex h-full flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
-            activeTab === 'dashboard'
-              ? 'text-[var(--ger-accent)]'
-              : 'text-[var(--ger-muted)]'
+            activeTab === 'today' ? 'text-[var(--ger-accent)]' : 'text-[var(--ger-muted)]'
           }`}
         >
-          <LayoutDashboard
+          <Sun
             className={`h-[19px] w-[19px] ${
-              activeTab === 'dashboard' ? 'text-[var(--ger-accent)]' : 'text-[var(--ger-muted)]'
+              activeTab === 'today' ? 'text-[var(--ger-accent)]' : 'text-[var(--ger-muted)]'
             }`}
             aria-hidden="true"
           />
-          <span className="truncate max-w-[64px]">{t.nav.mobileDashboard}</span>
+          <span className="truncate max-w-[64px]">{pt.nav.mobileToday}</span>
         </button>
 
         <button
           type="button"
-          onClick={() => handleSelectMobileTab('transactions')}
-          aria-current={activeTab === 'transactions' ? 'page' : undefined}
+          onClick={() => handleSelectMobileTab('calendar')}
+          aria-current={activeTab === 'calendar' ? 'page' : undefined}
           className={`flex h-full flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
-            activeTab === 'transactions'
-              ? 'text-[var(--ger-accent)]'
-              : 'text-[var(--ger-muted)]'
+            activeTab === 'calendar' ? 'text-[var(--ger-accent)]' : 'text-[var(--ger-muted)]'
           }`}
         >
-          <ArrowLeftRight
+          <Calendar
             className={`h-[19px] w-[19px] ${
-              activeTab === 'transactions' ? 'text-[var(--ger-accent)]' : 'text-[var(--ger-muted)]'
+              activeTab === 'calendar' ? 'text-[var(--ger-accent)]' : 'text-[var(--ger-muted)]'
             }`}
             aria-hidden="true"
           />
-          <span className="truncate max-w-[64px]">{t.nav.mobileLedger}</span>
+          <span className="truncate max-w-[64px]">{pt.nav.mobileCalendar}</span>
         </button>
 
         {/* Center Primary Quick-Add Button */}
@@ -416,7 +478,7 @@ export function SidebarLayout({
               setProfileSheetOpen(false);
               onQuickAdd();
             }}
-            aria-label={t.nav.quickAdd}
+            aria-label={pt.nav.newMenuTitle}
             style={{ boxShadow: 'var(--ger-btn-shadow)' }}
             className="flex h-11 w-12 items-center justify-center rounded-2xl bg-[var(--ger-btn-bg)] text-[var(--ger-btn-text)] active:scale-95 transition-transform cursor-pointer"
           >
@@ -426,21 +488,19 @@ export function SidebarLayout({
 
         <button
           type="button"
-          onClick={() => handleSelectMobileTab('budgets')}
-          aria-current={activeTab === 'budgets' ? 'page' : undefined}
+          onClick={() => handleSelectMobileTab('notes')}
+          aria-current={activeTab === 'notes' ? 'page' : undefined}
           className={`flex h-full flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
-            activeTab === 'budgets'
-              ? 'text-[var(--ger-accent)]'
-              : 'text-[var(--ger-muted)]'
+            activeTab === 'notes' ? 'text-[var(--ger-accent)]' : 'text-[var(--ger-muted)]'
           }`}
         >
-          <PieChart
+          <FileText
             className={`h-[19px] w-[19px] ${
-              activeTab === 'budgets' ? 'text-[var(--ger-accent)]' : 'text-[var(--ger-muted)]'
+              activeTab === 'notes' ? 'text-[var(--ger-accent)]' : 'text-[var(--ger-muted)]'
             }`}
             aria-hidden="true"
           />
-          <span className="truncate max-w-[64px]">{t.nav.mobileBudgets}</span>
+          <span className="truncate max-w-[64px]">{pt.nav.mobileNotes}</span>
         </button>
 
         <button
@@ -478,7 +538,7 @@ export function SidebarLayout({
           aria-label={t.nav.moreMenuTitle}
         >
           <div
-            className="rounded-t-3xl border-t border-[var(--ger-border-strong)] bg-[var(--ger-surface)] px-5 pt-3 pb-7 shadow-2xl"
+            className="rounded-t-3xl border-t border-[var(--ger-border-strong)] bg-[var(--ger-surface)] px-5 pt-3 pb-7 shadow-2xl max-h-[82vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--ger-border-strong)]" />
@@ -507,7 +567,7 @@ export function SidebarLayout({
                       key={item.id}
                       type="button"
                       onClick={() => handleSelectMobileTab(item.id)}
-                      className={`flex min-h-[58px] items-center gap-3 rounded-2xl border px-3.5 py-3 text-left transition-colors cursor-pointer ${
+                      className={`flex min-h-[54px] items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
                         isActive
                           ? 'border-[var(--ger-border-strong)] bg-[var(--ger-segment-active)] text-[var(--ger-ink)]'
                           : 'border-[var(--ger-border)] bg-[var(--ger-recessed)] text-[var(--ger-ink-secondary)] hover:bg-[var(--ger-hover)]'

@@ -92,6 +92,10 @@ export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
 export type CategoryType = 'income' | 'expense';
 export type TransactionType = 'expense' | 'income' | 'transfer';
 export type ViewTab =
+  | 'today'
+  | 'calendar'
+  | 'tasks'
+  | 'notes'
   | 'dashboard'
   | 'transactions'
   | 'budgets'

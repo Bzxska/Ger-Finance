@@ -681,6 +681,242 @@
         }
       },
       "required": ["uid", "ventureId", "name", "amount", "currency", "category", "date", "taxDeductible", "notes", "createdAt", "updatedAt"]
+    },
+    "PlannerEvent": {
+      "title": "PlannerEvent",
+      "description": "A calendar event or time block scheduled in the user's planner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner user ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Event title.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "date": {
+          "type": "string",
+          "description": "Start ISO calendar date YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "endDate": {
+          "type": "string",
+          "description": "Optional end ISO date YYYY-MM-DD or empty string.",
+          "maxLength": 10
+        },
+        "startTime": {
+          "type": "string",
+          "description": "Start time HH:MM (24h) or empty string for all-day.",
+          "maxLength": 5
+        },
+        "endTime": {
+          "type": "string",
+          "description": "End time HH:MM (24h) or empty string for all-day.",
+          "maxLength": 5
+        },
+        "allDay": {
+          "type": "boolean",
+          "description": "Whether the event spans all day."
+        },
+        "calendar": {
+          "type": "string",
+          "description": "Calendar color/category lane.",
+          "enum": ["personal", "work", "focus", "health", "finance", "social"]
+        },
+        "repeat": {
+          "type": "string",
+          "description": "Recurrence pattern.",
+          "enum": ["none", "daily", "weekly", "monthly"]
+        },
+        "location": {
+          "type": "string",
+          "description": "Optional meeting link or physical location.",
+          "maxLength": 120
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional event notes.",
+          "maxLength": 1000
+        },
+        "linkedNoteId": {
+          "type": "string",
+          "description": "Optional linked Notion page ID.",
+          "maxLength": 128
+        },
+        "linkedTaskId": {
+          "type": "string",
+          "description": "Optional linked task ID.",
+          "maxLength": 128
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Whether the scheduled event/time-block is marked complete."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when event was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when event was last updated."
+        }
+      },
+      "required": ["uid", "title", "date", "endDate", "startTime", "endTime", "allDay", "calendar", "repeat", "location", "notes", "linkedNoteId", "linkedTaskId", "completed", "createdAt", "updatedAt"]
+    },
+    "PlannerTask": {
+      "title": "PlannerTask",
+      "description": "A Notion-style task item with Kanban status, priority, project, due date, tags, and subtasks checklist.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner user ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Task title.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed task description.",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "description": "Workflow stage.",
+          "enum": ["todo", "in_progress", "done"]
+        },
+        "priority": {
+          "type": "string",
+          "description": "Priority level.",
+          "enum": ["low", "medium", "high", "urgent"]
+        },
+        "dueDate": {
+          "type": "string",
+          "description": "Optional due ISO date YYYY-MM-DD or empty string.",
+          "maxLength": 10
+        },
+        "dueTime": {
+          "type": "string",
+          "description": "Optional due time HH:MM or empty string.",
+          "maxLength": 5
+        },
+        "project": {
+          "type": "string",
+          "description": "Optional project or area name.",
+          "maxLength": 60
+        },
+        "tags": {
+          "type": "array",
+          "description": "Bounded list of up to 8 short tag labels."
+        },
+        "checklist": {
+          "type": "array",
+          "description": "Bounded list of up to 20 subtask objects ({id, text, done})."
+        },
+        "linkedNoteId": {
+          "type": "string",
+          "description": "Optional linked Notion page ID.",
+          "maxLength": 128
+        },
+        "order": {
+          "type": "number",
+          "description": "Display sort order."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when task was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when task was last updated."
+        }
+      },
+      "required": ["uid", "title", "description", "status", "priority", "dueDate", "dueTime", "project", "tags", "checklist", "linkedNoteId", "order", "createdAt", "updatedAt"]
+    },
+    "PlannerNote": {
+      "title": "PlannerNote",
+      "description": "A Notion-style block document page stored in the user's planner workspace.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner user ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Page title.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "icon": {
+          "type": "string",
+          "description": "Short icon identifier for the page.",
+          "maxLength": 24
+        },
+        "folder": {
+          "type": "string",
+          "description": "Workspace folder classification.",
+          "enum": ["general", "projects", "meetings", "journal", "finance", "wiki"]
+        },
+        "parentId": {
+          "type": "string",
+          "description": "Optional parent page ID or empty string.",
+          "maxLength": 128
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the page is pinned to favorites."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Whether the page is archived."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Bounded list of up to 8 short page tags."
+        },
+        "linkedDate": {
+          "type": "string",
+          "description": "Optional linked ISO calendar date YYYY-MM-DD or empty string.",
+          "maxLength": 10
+        },
+        "blocks": {
+          "type": "array",
+          "description": "Bounded list of up to 120 structured content blocks ({id, type, content, checked})."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when page was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when page was last updated."
+        }
+      },
+      "required": ["uid", "title", "icon", "folder", "parentId", "pinned", "archived", "tags", "linkedDate", "blocks", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -723,6 +959,18 @@
     "/users/{userId}/businessExpenses/{expenseId}": {
       "schema": { "$ref": "#/entities/BusinessExpense" },
       "description": "Business income and expense transactions isolated per user."
+    },
+    "/users/{userId}/plannerEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/PlannerEvent" },
+      "description": "Calendar events and time blocks isolated per user."
+    },
+    "/users/{userId}/plannerTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/PlannerTask" },
+      "description": "Kanban/table tasks and subtasks isolated per user."
+    },
+    "/users/{userId}/plannerNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/PlannerNote" },
+      "description": "Notion-style block document pages isolated per user."
     }
   }
 }
