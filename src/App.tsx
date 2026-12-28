@@ -2,19 +2,14 @@ import { useEffect, useState } from 'react';
 import { AccountsSettingsView } from './components/AccountsSettingsView';
 import { AuthScreen } from './components/AuthScreen';
 import { BusinessView } from './components/BusinessView';
-import { BudgetsView } from './components/BudgetsView';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DashboardView } from './components/DashboardView';
-import { GoalsView } from './components/GoalsView';
-import { LoansView } from './components/LoansView';
-import { RecurringIncomeView } from './components/RecurringIncomeView';
-import { SubscriptionsView } from './components/SubscriptionsView';
+import { FinanceLedgerHub, FinancePlanHub } from './components/FinanceMergedViews';
 import { OfflineIndicator } from './components/PWAInstallPrompt';
 import { SidebarLayout } from './components/SidebarLayout';
 import { DashboardSkeleton } from './components/SkeletonLoader';
 import { ToastContainer } from './components/ToastContainer';
 import { TransactionModal } from './components/TransactionModal';
-import { TransactionsView } from './components/TransactionsView';
 import { CalendarView } from './components/planner/CalendarView';
 import { CommandPalette } from './components/planner/CommandPalette';
 import { EventModal } from './components/planner/EventModal';
@@ -296,6 +291,8 @@ export default function App() {
             subscriptions={ws.subscriptions}
             goals={ws.goals}
             loans={ws.loans}
+            budgets={ws.budgets}
+            categories={ws.categories}
             currency={ws.currency}
             exchangeRates={ws.exchangeRates}
             paydayDay={ws.paydayDay}
@@ -312,6 +309,7 @@ export default function App() {
             onOpenCalendar={() => setActiveTab('calendar')}
             onOpenTasks={() => setActiveTab('tasks')}
             onOpenFinance={() => setActiveTab('dashboard')}
+            onNavigate={setActiveTab}
             onQuickAddTransaction={() => openNewTx()}
             onRecordSubscriptionPayment={openRecordSubscriptionPayment}
           />
@@ -390,13 +388,18 @@ export default function App() {
             onRecordSubscriptionPayment={openRecordSubscriptionPayment}
             onDrillDownTransactions={handleDrillDownTransactions}
           />
-        ) : activeTab === 'transactions' ? (
-          <TransactionsView
+        ) : activeTab === 'transactions' ||
+            activeTab === 'subscriptions' ||
+            activeTab === 'recurring_income' ? (
+          <FinanceLedgerHub
+            mode={activeTab}
+            onChangeMode={setActiveTab}
             accounts={ws.accounts}
             categories={ws.categories}
             transactions={ws.transactions}
             subscriptions={ws.subscriptions}
             loans={ws.loans}
+            ventures={ws.ventures}
             currency={ws.currency}
             exchangeRates={ws.exchangeRates}
             paydayDay={ws.paydayDay}
@@ -412,15 +415,22 @@ export default function App() {
             onEditTransaction={openEditTx}
             onRequestDeleteTransaction={setPendingDeleteTx}
             onImportTransactionsBatch={ws.handleImportTransactionsBatch}
+            onSaveSubscription={ws.handleSaveSubscription}
+            onToggleSubscriptionActive={ws.handleToggleSubscriptionActive}
+            onRequestDeleteSubscription={setPendingDeleteSub}
+            onRecordSubscriptionPayment={openRecordSubscriptionPayment}
+            onQuickTopUpAccount={openQuickTopUpAccount}
             onNotify={ws.pushToast}
           />
-        ) : activeTab === 'budgets' ? (
-          <BudgetsView
+        ) : activeTab === 'budgets' || activeTab === 'goals' || activeTab === 'loans' ? (
+          <FinancePlanHub
+            focusSection={activeTab}
             budgets={ws.budgets}
             accounts={ws.accounts}
             categories={ws.categories}
             transactions={ws.transactions}
             subscriptions={ws.subscriptions}
+            goals={ws.goals}
             loans={ws.loans}
             currency={ws.currency}
             exchangeRates={ws.exchangeRates}
@@ -433,73 +443,9 @@ export default function App() {
             onChangeMonth={setSelectedMonth}
             onChangeWeekStartISO={setSelectedWeekStartISO}
             onDrillDownTransactions={handleDrillDownTransactions}
-          />
-        ) : activeTab === 'subscriptions' ? (
-          <SubscriptionsView
-            subscriptions={ws.subscriptions}
-            accounts={ws.accounts}
-            categories={ws.categories}
-            transactions={ws.transactions}
-            currency={ws.currency}
-            exchangeRates={ws.exchangeRates}
-            paydayDay={ws.paydayDay}
-            language={ws.language}
-            periodMode={periodMode}
-            selectedMonth={selectedMonth}
-            selectedWeekStartISO={selectedWeekStartISO}
-            onChangePeriodMode={setPeriodMode}
-            onChangeMonth={setSelectedMonth}
-            onChangeWeekStartISO={setSelectedWeekStartISO}
-            onSaveSubscription={ws.handleSaveSubscription}
-            onToggleSubscriptionActive={ws.handleToggleSubscriptionActive}
-            onRequestDeleteSubscription={setPendingDeleteSub}
-            onRecordSubscriptionPayment={openRecordSubscriptionPayment}
-            onQuickTopUpAccount={openQuickTopUpAccount}
-            onOpenRecurringIncome={() => setActiveTab('recurring_income')}
-          />
-        ) : activeTab === 'recurring_income' ? (
-          <RecurringIncomeView
-            subscriptions={ws.subscriptions}
-            accounts={ws.accounts}
-            categories={ws.categories}
-            transactions={ws.transactions}
-            ventures={ws.ventures}
-            currency={ws.currency}
-            exchangeRates={ws.exchangeRates}
-            paydayDay={ws.paydayDay}
-            language={ws.language}
-            periodMode={periodMode}
-            selectedMonth={selectedMonth}
-            selectedWeekStartISO={selectedWeekStartISO}
-            onChangePeriodMode={setPeriodMode}
-            onChangeMonth={setSelectedMonth}
-            onChangeWeekStartISO={setSelectedWeekStartISO}
-            onSaveSubscription={ws.handleSaveSubscription}
-            onToggleSubscriptionActive={ws.handleToggleSubscriptionActive}
-            onRequestDeleteSubscription={setPendingDeleteSub}
-            onRecordSubscriptionPayment={openRecordSubscriptionPayment}
-            onOpenFixedExpenses={() => setActiveTab('subscriptions')}
-          />
-        ) : activeTab === 'goals' ? (
-          <GoalsView
-            goals={ws.goals}
-            accounts={ws.accounts}
-            categories={ws.categories}
-            currency={ws.currency}
-            exchangeRates={ws.exchangeRates}
-            language={ws.language}
             onSaveGoal={ws.handleSaveGoal}
             onContributeToGoal={ws.handleContributeToGoal}
             onRequestDeleteGoal={setPendingDeleteGoal}
-          />
-        ) : activeTab === 'loans' ? (
-          <LoansView
-            loans={ws.loans}
-            accounts={ws.accounts}
-            categories={ws.categories}
-            currency={ws.currency}
-            exchangeRates={ws.exchangeRates}
-            language={ws.language}
             onSaveLoan={ws.handleSaveLoan}
             onRecordLoanPayment={ws.handleRecordLoanPayment}
             onRequestDeleteLoan={setPendingDeleteLoan}

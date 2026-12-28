@@ -9,117 +9,117 @@
     --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
 
-    /* Refined Daylight Studio Theme */
-    --ger-canvas: #F5F7FA;
+    /* Refined Daylight Studio Theme with Velvet Wine Contrast */
+    --ger-canvas: #F8F5F6;
     --ger-surface: #FFFFFF;
-    --ger-recessed: #EEF2F6;
-    --ger-hover: #E2E8F0;
+    --ger-recessed: #F2ECED;
+    --ger-hover: #E9DFE2;
     --ger-segment-active: #FFFFFF;
-    --ger-border: rgba(15, 23, 42, 0.09);
-    --ger-border-strong: rgba(15, 23, 42, 0.18);
-    --ger-ink: #0F172A;
-    --ger-ink-secondary: #334155;
-    --ger-muted: #64748B;
-    --ger-subtle: #94A3B8;
-    --ger-accent: #0F172A;
-    --ger-accent-hover: #334155;
-    --ger-accent-soft: rgba(15, 23, 42, 0.07);
-    --ger-card-glow: rgba(15, 23, 42, 0.06);
-    --ger-top-edge: rgba(15, 23, 42, 0.16);
-    --ger-btn-shadow: 0 8px 18px -10px rgba(15, 23, 42, 0.35);
+    --ger-border: rgba(36, 15, 22, 0.09);
+    --ger-border-strong: rgba(136, 19, 55, 0.24);
+    --ger-ink: #160E12;
+    --ger-ink-secondary: #3A2A31;
+    --ger-muted: #6C5861;
+    --ger-subtle: #9A858E;
+    --ger-accent: #9F1239;
+    --ger-accent-hover: #881337;
+    --ger-accent-soft: rgba(159, 18, 57, 0.09);
+    --ger-card-glow: rgba(159, 18, 57, 0.09);
+    --ger-top-edge: rgba(159, 18, 57, 0.20);
+    --ger-btn-shadow: 0 10px 22px -10px rgba(136, 19, 55, 0.45);
     --ger-positive: #059669;
-    --ger-negative: #E11D48;
+    --ger-negative: #DC2626;
     --ger-warning: #D97706;
-    --ger-btn-bg: #0F172A;
-    --ger-btn-text: #FFFFFF;
-    --ger-btn-hover: #1E293B;
-    --ger-hero-btn-bg: #0F172A;
-    --ger-hero-btn-text: #FFFFFF;
-    --ger-hero-btn-hover: #1E293B;
-    --ger-track: #E2E8F0;
-    --ger-progress: #0F172A;
-    --ger-overlay: rgba(15, 23, 42, 0.48);
+    --ger-btn-bg: #881337;
+    --ger-btn-text: #FFF5F7;
+    --ger-btn-hover: #9F1239;
+    --ger-hero-btn-bg: #881337;
+    --ger-hero-btn-text: #FFF5F7;
+    --ger-hero-btn-hover: #9F1239;
+    --ger-track: #E9DFE2;
+    --ger-progress: #9F1239;
+    --ger-overlay: rgba(22, 10, 15, 0.50);
 
     color-scheme: light;
   }
 
   html.dark,
   .dark {
-    /* Pure Obsidian Black Theme with Luminous Silver/Pearl Studio Light Gradients */
-    --ger-canvas: #050507;
-    --ger-surface: rgba(18, 18, 22, 0.84);
-    --ger-recessed: rgba(11, 11, 14, 0.88);
-    --ger-hover: rgba(255, 255, 255, 0.065);
-    --ger-segment-active: rgba(255, 255, 255, 0.12);
-    --ger-border: rgba(255, 255, 255, 0.095);
-    --ger-border-strong: rgba(255, 255, 255, 0.20);
-    --ger-ink: #FAFAFA;
-    --ger-ink-secondary: #E4E4E7;
-    --ger-muted: #A1A1AA;
-    --ger-subtle: #71717A;
-    --ger-accent: #F4F4F5;
-    --ger-accent-hover: #FFFFFF;
-    --ger-accent-soft: rgba(255, 255, 255, 0.09);
-    --ger-card-glow: rgba(255, 255, 255, 0.11);
-    --ger-top-edge: rgba(255, 255, 255, 0.26);
-    --ger-btn-shadow: 0 8px 22px -10px rgba(255, 255, 255, 0.35);
+    /* Pure Obsidian Black Theme with Rich Velvet Red Contrast */
+    --ger-canvas: #060406;
+    --ger-surface: rgba(20, 13, 16, 0.86);
+    --ger-recessed: rgba(12, 8, 10, 0.90);
+    --ger-hover: rgba(190, 24, 65, 0.11);
+    --ger-segment-active: rgba(159, 18, 57, 0.26);
+    --ger-border: rgba(255, 255, 255, 0.09);
+    --ger-border-strong: rgba(224, 79, 109, 0.34);
+    --ger-ink: #FCF8F9;
+    --ger-ink-secondary: #E8DFE2;
+    --ger-muted: #A9989E;
+    --ger-subtle: #78656C;
+    --ger-accent: #E04F6D;
+    --ger-accent-hover: #F2748E;
+    --ger-accent-soft: rgba(159, 18, 57, 0.22);
+    --ger-card-glow: rgba(159, 18, 57, 0.24);
+    --ger-top-edge: rgba(224, 79, 109, 0.36);
+    --ger-btn-shadow: 0 10px 26px -10px rgba(190, 18, 60, 0.65);
     --ger-positive: #34D399;
     --ger-negative: #FB7185;
     --ger-warning: #FBBF24;
-    --ger-btn-bg: #FAFAFA;
-    --ger-btn-text: #09090B;
-    --ger-btn-hover: #E4E4E7;
-    --ger-hero-btn-bg: #FFFFFF;
-    --ger-hero-btn-text: #09090B;
-    --ger-hero-btn-hover: #E4E4E7;
+    --ger-btn-bg: #9F1239;
+    --ger-btn-text: #FFF5F7;
+    --ger-btn-hover: #BE123C;
+    --ger-hero-btn-bg: #9F1239;
+    --ger-hero-btn-text: #FFF5F7;
+    --ger-hero-btn-hover: #BE123C;
     --ger-track: rgba(255, 255, 255, 0.09);
-    --ger-progress: #FAFAFA;
-    --ger-overlay: rgba(0, 0, 0, 0.82);
+    --ger-progress: #C8234D;
+    --ger-overlay: rgba(6, 2, 4, 0.84);
 
     color-scheme: dark;
   }
 
   html.glass,
   .glass {
-    /* Luminous Midnight Slate Glass Theme (the airy blue-lit look) */
-    --ger-canvas: #0B0F19;
-    --ger-surface: rgba(19, 25, 39, 0.78);
-    --ger-recessed: rgba(13, 18, 30, 0.80);
-    --ger-hover: rgba(148, 163, 184, 0.10);
-    --ger-segment-active: rgba(56, 189, 248, 0.16);
-    --ger-border: rgba(148, 163, 184, 0.15);
-    --ger-border-strong: rgba(148, 163, 184, 0.28);
-    --ger-ink: #F8FAFC;
-    --ger-ink-secondary: #E2E8F0;
-    --ger-muted: #94A3B8;
-    --ger-subtle: #64748B;
-    --ger-accent: #38BDF8;
-    --ger-accent-hover: #7DD3FC;
-    --ger-accent-soft: rgba(56, 189, 248, 0.14);
-    --ger-card-glow: rgba(56, 189, 248, 0.15);
-    --ger-top-edge: rgba(125, 211, 252, 0.34);
-    --ger-btn-shadow: 0 8px 20px -8px rgba(56, 189, 248, 0.55);
+    /* Luminous Midnight Slate Glass Theme with Velvet Red Contrast */
+    --ger-canvas: #0A0B14;
+    --ger-surface: rgba(21, 18, 30, 0.80);
+    --ger-recessed: rgba(13, 12, 22, 0.82);
+    --ger-hover: rgba(190, 24, 65, 0.12);
+    --ger-segment-active: rgba(159, 18, 57, 0.28);
+    --ger-border: rgba(148, 163, 184, 0.16);
+    --ger-border-strong: rgba(224, 79, 109, 0.36);
+    --ger-ink: #FAF7F8;
+    --ger-ink-secondary: #E4DFE6;
+    --ger-muted: #9EA0B2;
+    --ger-subtle: #6E7187;
+    --ger-accent: #E04F6D;
+    --ger-accent-hover: #F2748E;
+    --ger-accent-soft: rgba(159, 18, 57, 0.24);
+    --ger-card-glow: rgba(159, 18, 57, 0.24);
+    --ger-top-edge: rgba(224, 79, 109, 0.38);
+    --ger-btn-shadow: 0 10px 24px -8px rgba(190, 18, 60, 0.62);
     --ger-positive: #34D399;
     --ger-negative: #FB7185;
     --ger-warning: #FBBF24;
-    --ger-btn-bg: #38BDF8;
-    --ger-btn-text: #061322;
-    --ger-btn-hover: #7DD3FC;
-    --ger-hero-btn-bg: rgba(56, 189, 248, 0.94);
-    --ger-hero-btn-text: #082F49;
-    --ger-hero-btn-hover: #7DD3FC;
+    --ger-btn-bg: #9F1239;
+    --ger-btn-text: #FFF5F7;
+    --ger-btn-hover: #BE123C;
+    --ger-hero-btn-bg: rgba(159, 18, 57, 0.95);
+    --ger-hero-btn-text: #FFF5F7;
+    --ger-hero-btn-hover: #BE123C;
     --ger-track: rgba(148, 163, 184, 0.15);
-    --ger-progress: #38BDF8;
-    --ger-overlay: rgba(4, 7, 16, 0.78);
+    --ger-progress: #D93B60;
+    --ger-overlay: rgba(5, 4, 12, 0.80);
 
-    background-color: #0B0F19;
+    background-color: #0A0B14;
     color-scheme: dark;
   }
 
   html.light body {
     background-color: var(--ger-canvas);
     background-image:
-      radial-gradient(ellipse 75% 40% at 50% -6%, rgba(15, 23, 42, 0.045), transparent 65%);
+      radial-gradient(ellipse 75% 40% at 50% -6%, rgba(159, 18, 57, 0.06), transparent 65%);
     background-attachment: fixed;
     min-height: 100vh;
   }
@@ -127,20 +127,20 @@
   html.dark body {
     background-color: var(--ger-canvas);
     background-image:
-      radial-gradient(ellipse 75% 45% at 50% -10%, rgba(255, 255, 255, 0.085), transparent 65%),
-      radial-gradient(ellipse 45% 35% at 88% 8%, rgba(228, 228, 231, 0.05), transparent 60%),
-      radial-gradient(ellipse 40% 35% at 12% 92%, rgba(255, 255, 255, 0.035), transparent 60%),
-      linear-gradient(180deg, #09090C 0%, #050507 52%, #07070A 100%);
+      radial-gradient(ellipse 70% 45% at 50% -10%, rgba(159, 18, 57, 0.22), transparent 65%),
+      radial-gradient(ellipse 46% 38% at 90% 10%, rgba(127, 29, 29, 0.16), transparent 60%),
+      radial-gradient(ellipse 42% 36% at 10% 92%, rgba(136, 19, 55, 0.15), transparent 62%),
+      linear-gradient(180deg, #0D070A 0%, #060406 52%, #0A0507 100%);
     background-attachment: fixed;
     min-height: 100vh;
   }
 
   html.glass body {
-    background-color: #0B0F19;
+    background-color: #0A0B14;
     background-image:
-      radial-gradient(ellipse 70% 42% at 50% -8%, rgba(56, 189, 248, 0.15), transparent 68%),
-      radial-gradient(ellipse 42% 34% at 92% 6%, rgba(99, 102, 241, 0.11), transparent 62%),
-      radial-gradient(ellipse 38% 32% at 10% 88%, rgba(16, 185, 129, 0.06), transparent 62%);
+      radial-gradient(ellipse 68% 44% at 18% -6%, rgba(159, 18, 57, 0.25), transparent 66%),
+      radial-gradient(ellipse 52% 38% at 86% 6%, rgba(56, 189, 248, 0.14), transparent 62%),
+      radial-gradient(ellipse 42% 34% at 82% 90%, rgba(136, 19, 55, 0.16), transparent 62%);
     background-attachment: fixed;
     min-height: 100vh;
   }
@@ -156,13 +156,13 @@
   }
 
   .dark option {
-    background-color: #121216;
-    color: #fafafa;
+    background-color: #160D11;
+    color: #fcf8f9;
   }
 
   .glass option {
-    background-color: #131927;
-    color: #f8fafc;
+    background-color: #161220;
+    color: #faf7f8;
   }
 
   .dark input[type='date']::-webkit-calendar-picker-indicator,
@@ -182,24 +182,24 @@
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid var(--ger-border-strong);
+    outline: 2px solid var(--ger-accent);
     outline-offset: 2px;
   }
 }
 
-/* Obsidian monochrome surfaces with subtle diagonal pearl-silver studio sheen in .dark mode */
+/* Obsidian surfaces with subtle velvet crimson top sheen in .dark mode */
 .dark [class*='bg-[var(--ger-surface)]'] {
   background-image: linear-gradient(
     160deg,
-    rgba(255, 255, 255, 0.048) 0%,
-    rgba(255, 255, 255, 0.012) 44%,
-    rgba(0, 0, 0, 0.18) 100%
+    rgba(224, 79, 109, 0.06) 0%,
+    rgba(255, 255, 255, 0.015) 42%,
+    rgba(0, 0, 0, 0.24) 100%
   );
-  backdrop-filter: blur(18px) saturate(115%);
-  -webkit-backdrop-filter: blur(18px) saturate(115%);
+  backdrop-filter: blur(18px) saturate(120%);
+  -webkit-backdrop-filter: blur(18px) saturate(120%);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.11),
-    0 16px 36px -20px rgba(0, 0, 0, 0.82);
+    inset 0 1px 0 0 rgba(224, 79, 109, 0.16),
+    0 16px 36px -20px rgba(0, 0, 0, 0.86);
 }
 
 .dark [class*='bg-[var(--ger-recessed)]'] {
@@ -211,23 +211,23 @@
 .light [class*='bg-[var(--ger-surface)]'] {
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.9),
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 12px 26px -18px rgba(15, 23, 42, 0.10);
+    0 1px 2px rgba(36, 15, 22, 0.05),
+    0 12px 26px -18px rgba(136, 19, 55, 0.12);
 }
 
-/* Luminous midnight slate glass blur + specular top edge in .glass mode */
+/* Midnight slate glass blur with velvet crimson specular edge in .glass mode */
 .glass [class*='bg-[var(--ger-surface)]'] {
   background-image: linear-gradient(
     160deg,
-    rgba(255, 255, 255, 0.045) 0%,
-    rgba(56, 189, 248, 0.018) 50%,
-    rgba(2, 6, 23, 0.14) 100%
+    rgba(224, 79, 109, 0.075) 0%,
+    rgba(56, 189, 248, 0.02) 48%,
+    rgba(2, 6, 23, 0.18) 100%
   );
   backdrop-filter: blur(20px) saturate(145%);
   -webkit-backdrop-filter: blur(20px) saturate(145%);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.10),
-    0 16px 36px -20px rgba(2, 6, 23, 0.72);
+    inset 0 1px 0 0 rgba(224, 79, 109, 0.20),
+    0 16px 36px -20px rgba(2, 6, 23, 0.78);
 }
 
 .glass [class*='bg-[var(--ger-recessed)]'] {
@@ -275,6 +275,47 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Interactive cursor-following velvet spotlight for bento tiles */
+.bento-tile {
+  position: relative;
+  overflow: hidden;
+  --mx: 50%;
+  --my: 0%;
+  transition:
+    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.bento-tile::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  background: radial-gradient(
+    420px circle at var(--mx) var(--my),
+    rgba(224, 79, 109, 0.14),
+    rgba(159, 18, 57, 0.04) 40%,
+    transparent 72%
+  );
+  z-index: 0;
+}
+
+.bento-tile:hover::before {
+  opacity: 1;
+}
+
+.bento-tile:hover {
+  border-color: var(--ger-border-strong);
+}
+
+.bento-tile > * {
+  position: relative;
+  z-index: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {

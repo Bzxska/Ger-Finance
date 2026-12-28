@@ -740,9 +740,9 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
         <div className="rounded-2xl border border-[var(--ger-border)] bg-[var(--ger-surface)] p-5">
           <div className="flex items-center justify-between text-xs font-medium text-[var(--ger-muted)]">
             <span>{isMn ? 'Нийт бизнес орлого' : 'Total Business Income'}</span>
-            <ArrowUpRight className="w-4 h-4 text-[var(--ger-accent)]" />
+            <ArrowUpRight className="w-4 h-4 text-[var(--ger-positive)]" />
           </div>
-          <p className="mt-2 text-2xl font-semibold text-[var(--ger-accent)] font-num tabular-nums tracking-tight">
+          <p className="mt-2 text-2xl font-semibold text-[var(--ger-positive)] font-num tabular-nums tracking-tight">
             +{formatCurrency(totalIncome, profile.currency)}
           </p>
           <p className="mt-2 text-xs text-[var(--ger-muted)] font-num tabular-nums">
@@ -887,7 +887,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                 </div>
                 <div className="flex items-center gap-4 text-xs text-[var(--ger-muted)]">
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="inline-block w-2.5 h-2.5 rounded-xs bg-[var(--ger-accent)]" />
+                    <span className="inline-block w-2.5 h-2.5 rounded-xs bg-[var(--ger-positive)]" />
                     {isMn ? 'Орлого' : 'Income'}
                   </span>
                   <span className="inline-flex items-center gap-1.5">
@@ -941,10 +941,10 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                             <div className="space-y-1 font-num tabular-nums">
                               <div className="flex items-center justify-between gap-6">
                                 <span className="inline-flex items-center gap-1.5 text-[var(--ger-muted)]">
-                                  <span className="h-2 w-2 rounded-xs bg-[var(--ger-accent)]" />
+                                  <span className="h-2 w-2 rounded-xs bg-[var(--ger-positive)]" />
                                   <span>{isMn ? 'Орлого' : 'Income'}</span>
                                 </span>
-                                <span className="font-medium text-[var(--ger-accent)]">
+                                <span className="font-medium text-[var(--ger-positive)]">
                                   +{formatCurrency(row.income, profile.currency)}
                                 </span>
                               </div>
@@ -979,7 +979,7 @@ export const BusinessView: React.FC<BusinessViewProps> = ({
                     />
                     <Bar
                       dataKey="income"
-                      fill="var(--ger-accent)"
+                      fill="var(--ger-positive)"
                       radius={[4, 4, 0, 0]}
                       maxBarSize={24}
                       isAnimationActive={false}

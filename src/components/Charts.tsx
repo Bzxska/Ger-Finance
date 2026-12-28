@@ -66,10 +66,10 @@ function CashFlowTooltip({
       <div className="space-y-1 font-num tabular-nums">
         <div className="flex items-center justify-between gap-5">
           <span className="inline-flex items-center gap-1.5 text-[var(--ger-muted)]">
-            <span className="h-2 w-2 rounded-full bg-[var(--ger-accent)]" aria-hidden="true" />
+            <span className="h-2 w-2 rounded-full bg-[var(--ger-positive)]" aria-hidden="true" />
             <span>{t.incomeLabel}</span>
           </span>
-          <span className="font-medium text-[var(--ger-accent)]">
+          <span className="font-medium text-[var(--ger-positive)]">
             {formatCurrency(point.income, currency)}
           </span>
         </div>
@@ -171,7 +171,7 @@ export function CashFlowAreaChart({
 
         <div className="flex items-center gap-4 text-xs text-[var(--ger-muted)] shrink-0 pt-0.5">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[var(--ger-accent)]" aria-hidden="true" />
+            <span className="h-2 w-2 rounded-full bg-[var(--ger-positive)]" aria-hidden="true" />
             <span>{t.incomeLabel}</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
@@ -200,8 +200,8 @@ export function CashFlowAreaChart({
             <AreaChart data={data} margin={{ top: 10, right: 8, left: -12, bottom: 0 }}>
               <defs>
                 <linearGradient id={incomeGradId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--ger-accent)" stopOpacity={0.34} />
-                  <stop offset="88%" stopColor="var(--ger-accent)" stopOpacity={0.02} />
+                  <stop offset="0%" stopColor="var(--ger-positive)" stopOpacity={0.30} />
+                  <stop offset="88%" stopColor="var(--ger-positive)" stopOpacity={0.02} />
                 </linearGradient>
                 <linearGradient id={expenseGradId} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="var(--ger-negative)" stopOpacity={0.18} />
@@ -244,12 +244,12 @@ export function CashFlowAreaChart({
                 type="monotone"
                 dataKey="income"
                 name={t.incomeLabel}
-                stroke="var(--ger-accent)"
+                stroke="var(--ger-positive)"
                 strokeWidth={2.4}
                 fill={`url(#${incomeGradId})`}
                 activeDot={{
                   r: 5,
-                  fill: 'var(--ger-accent)',
+                  fill: 'var(--ger-positive)',
                   stroke: 'var(--ger-surface)',
                   strokeWidth: 2,
                 }}
