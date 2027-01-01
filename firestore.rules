@@ -183,6 +183,15 @@ service cloud.firestore {
         );
     }
 
+    function isValidCompletedDates(dates) {
+      return dates is list
+        && dates.size() <= 90
+        && (
+          dates.size() == 0
+          || (dates[0] is string && dates[0].size() == 10 && dates[0].matches('^\\d{4}-\\d{2}-\\d{2}$'))
+        );
+    }
+
     // --- Entity Validation Blueprints ---
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'currency', 'initialized', 'createdAt', 'updatedAt'])
@@ -564,6 +573,30 @@ service cloud.firestore {
         && isValidTagsList(data.tags)
         && isValidOptionalDateStr(data.linkedDate)
         && isValidNoteBlocks(data.blocks)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlannerHabit(data, userId) {
+      return data.keys().hasAll(['uid', 'title', 'color', 'targetDaysPerWeek', 'completedDates', 'archived', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'title', 'color', 'targetDaysPerWeek', 'completedDates', 'archived', 'order', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 80
+        && data.color is string
+        && data.color.size() >= 4
+        && data.color.size() <= 24
+        && data.targetDaysPerWeek is int
+        && data.targetDaysPerWeek >= 1
+        && data.targetDaysPerWeek <= 7
+        && isValidCompletedDates(data.completedDates)
+        && data.archived is bool
+        && data.order is number
+        && data.order >= -1000000
+        && data.order <= 1000000000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -977,6 +1010,31 @@ service cloud.firestore {
             || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'blocks', 'updatedAt'])
           );
         allow delete: if isValidId(userId) && isValidId(noteId) && isVerifiedOwner(userId);
+      }
+
+      match /plannerHabits/{habitId} {
+        allow get: if isValidId(userId) && isValidId(habitId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(habitId)
+          && isVerifiedOwner(userId)
+          && isValidPlannerHabit(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId);
+        allow update: if isValidId(userId)
+          && isValidId(habitId)
+          && isVerifiedOwner(userId)
+          && isValidPlannerHabit(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'color', 'targetDaysPerWeek', 'completedDates', 'archived', 'order', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['completedDates', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['archived', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(habitId) && isVerifiedOwner(userId);
       }
     }
   }

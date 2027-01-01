@@ -1593,7 +1593,7 @@ export const EN_DICT: Translations = {
     languageUpdatedDesc: 'Interface switched to English.',
     themeUpdated: 'Appearance updated',
     themeUpdatedDesc: (theme) =>
-      `Switched to ${theme === 'glass' ? 'Glass' : 'Dark'} mode.`,
+      `Switched to ${theme === 'glass' ? 'Glass' : theme === 'light' ? 'Light' : 'Dark'} mode.`,
     paydayUpdated: 'Payday cycle updated',
     paydayUpdatedDesc: (day) =>
       day === 1 ? 'Monthly cycle set to Calendar Month (Day 1).' : `Monthly cycle now begins on day ${day}.`,
@@ -2452,7 +2452,7 @@ export const MN_DICT: Translations = {
     languageUpdatedDesc: 'Програмын хэл Монгол боллоо.',
     themeUpdated: 'Харагдац шинэчлэгдлээ',
     themeUpdatedDesc: (theme) =>
-      `${theme === 'glass' ? 'Шилэн' : 'Харанхуй'} горим идэвхжилээ.`,
+      `${theme === 'glass' ? 'Шилэн' : theme === 'light' ? 'Цагаан' : 'Харанхуй'} горим идэвхжилээ.`,
     paydayUpdated: 'Цалингийн мөчлөг шинэчлэгдлээ',
     paydayUpdatedDesc: (day) =>
       day === 1 ? 'Сарын мөчлөг 1-ний өдрөөр тохируулагдлаа.' : `Сарын мөчлөг ${day}-нд эхлэхээр тохируулагдлаа.`,

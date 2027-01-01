@@ -1,18 +1,14 @@
 import { FormEvent, useMemo, useState } from 'react';
 import {
   CalendarPlus,
-  Check,
   CheckCircle2,
   Circle,
-  Clock,
   FileText,
   Kanban,
   ListChecks,
   Plus,
   Search,
   Table2,
-  Trash2,
-  X,
 } from 'lucide-react';
 import { LanguageCode } from '../../types/finance';
 import {
@@ -23,9 +19,9 @@ import {
   TaskPriority,
   TaskStatus,
 } from '../../types/planner';
-import { generateSafeId } from '../../services/firestoreService';
 import { getTodayISO } from '../../utils/finance';
 import { getPlannerTranslations } from '../../utils/plannerI18n';
+import { TaskDetailDrawer } from './TaskDetailDrawer';
 
 interface TasksViewProps {
   tasks: PlannerTask[];
@@ -77,50 +73,16 @@ export function TasksView({
   // Drawer state
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<PlannerTask | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  // Form fields
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [status, setStatus] = useState<TaskStatus>('todo');
-  const [priority, setPriority] = useState<TaskPriority>('medium');
-  const [dueDate, setDueDate] = useState('');
-  const [dueTime, setDueTime] = useState('');
-  const [project, setProject] = useState('');
-  const [tagsRaw, setTagsRaw] = useState('');
-  const [checklist, setChecklist] = useState<TaskChecklistItem[]>([]);
-  const [newSubtaskText, setNewSubtaskText] = useState('');
-  const [linkedNoteId, setLinkedNoteId] = useState('');
+  const [createInitialStatus, setCreateInitialStatus] = useState<TaskStatus>('todo');
 
   const openCreateDrawer = (initialStatus: TaskStatus = 'todo') => {
     setEditingTask(null);
-    setTitle('');
-    setDescription('');
-    setStatus(initialStatus);
-    setPriority('medium');
-    setDueDate('');
-    setDueTime('');
-    setProject(projectFilter !== 'all' ? projectFilter : '');
-    setTagsRaw('');
-    setChecklist([]);
-    setNewSubtaskText('');
-    setLinkedNoteId('');
+    setCreateInitialStatus(initialStatus);
     setDrawerOpen(true);
   };
 
   const openEditDrawer = (task: PlannerTask) => {
     setEditingTask(task);
-    setTitle(task.title);
-    setDescription(task.description);
-    setStatus(task.status);
-    setPriority(task.priority);
-    setDueDate(task.dueDate);
-    setDueTime(task.dueTime);
-    setProject(task.project);
-    setTagsRaw(task.tags.join(', '));
-    setChecklist(task.checklist);
-    setNewSubtaskText('');
-    setLinkedNoteId(task.linkedNoteId);
     setDrawerOpen(true);
   };
 
@@ -151,47 +113,6 @@ export function TasksView({
     const text = quickTitle.trim();
     setQuickTitle('');
     await onQuickAddTask(text);
-  };
-
-  const handleDrawerSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || saving) return;
-    setSaving(true);
-    try {
-      const parsedTags = tagsRaw
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .slice(0, 8);
-      await onSaveTask(
-        {
-          title: title.trim(),
-          description: description.trim(),
-          status,
-          priority,
-          dueDate,
-          dueTime,
-          project: project.trim(),
-          tags: parsedTags,
-          checklist,
-          linkedNoteId,
-          order: editingTask?.order,
-        },
-        editingTask?.id
-      );
-      setDrawerOpen(false);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleAddSubtask = () => {
-    if (!newSubtaskText.trim() || checklist.length >= 20) return;
-    setChecklist((prev) => [
-      ...prev,
-      { id: generateSafeId('chk'), text: newSubtaskText.trim().slice(0, 200), done: false },
-    ]);
-    setNewSubtaskText('');
   };
 
   const toggleTaskDoneInline = (task: PlannerTask) => {
@@ -228,8 +149,6 @@ export function TasksView({
       { key: 'done', label: pt.tasks.groupCompleted, items: completed, accent: 'var(--ger-positive)' },
     ].filter((g) => g.items.length > 0);
   }, [filteredTasks, todayISO, pt.tasks]);
-
-  const activeNotes = notes.filter((n) => !n.archived);
 
   return (
     <div className="space-y-5">
@@ -729,291 +648,21 @@ export function TasksView({
         </div>
       )}
 
-      {/* Task Detail / Edit Modal Drawer */}
-      {drawerOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-[var(--ger-overlay)] backdrop-blur-xs"
-          onClick={() => !saving && setDrawerOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label={editingTask ? pt.tasks.drawerEdit : pt.tasks.drawerCreate}
-        >
-          <div
-            className="w-full max-w-lg h-full border-l border-[var(--ger-border-strong)] bg-[var(--ger-surface)] shadow-2xl flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-[var(--ger-border)] px-6 py-4">
-              <h2 className="font-display text-base font-semibold text-[var(--ger-ink)]">
-                {editingTask ? pt.tasks.drawerEdit : pt.tasks.drawerCreate}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(false)}
-                disabled={saving}
-                aria-label="Close"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] cursor-pointer"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <form
-              onSubmit={handleDrawerSubmit}
-              className="flex-1 overflow-y-auto px-6 py-5 space-y-4"
-            >
-              <div>
-                <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
-                  {pt.tasks.fieldTitle}
-                </label>
-                <input
-                  type="text"
-                  required
-                  maxLength={160}
-                  autoFocus
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3.5 py-2.5 text-sm text-[var(--ger-ink)]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
-                    {pt.tasks.fieldStatus}
-                  </label>
-                  <select
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value as TaskStatus)}
-                    className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-sm text-[var(--ger-ink)]"
-                  >
-                    {STATUS_ORDER.map((st) => (
-                      <option key={st} value={st}>
-                        {pt.tasks.status[st]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
-                    {pt.tasks.fieldPriority}
-                  </label>
-                  <select
-                    value={priority}
-                    onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                    className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-sm text-[var(--ger-ink)]"
-                  >
-                    {(['low', 'medium', 'high', 'urgent'] as TaskPriority[]).map((pr) => (
-                      <option key={pr} value={pr}>
-                        {pt.tasks.priority[pr]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
-                    {pt.tasks.fieldDueDate}
-                  </label>
-                  <input
-                    type="date"
-                    value={dueDate}
-                    onChange={(e) => setDueDate(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-sm font-mono tabular-nums text-[var(--ger-ink)]"
-                  />
-                </div>
-                <div>
-                  <label className="flex items-center gap-1 text-xs font-medium text-[var(--ger-muted)] mb-1.5">
-                    <Clock className="h-3 w-3" aria-hidden="true" />
-                    <span>{pt.tasks.fieldDueTime}</span>
-                  </label>
-                  <input
-                    type="time"
-                    value={dueTime}
-                    onChange={(e) => setDueTime(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-sm font-mono tabular-nums text-[var(--ger-ink)]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
-                    {pt.tasks.fieldProject}
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={60}
-                    value={project}
-                    onChange={(e) => setProject(e.target.value)}
-                    placeholder={pt.tasks.fieldProjectPlaceholder}
-                    className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-sm text-[var(--ger-ink)] placeholder:text-[var(--ger-subtle)]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
-                    {pt.tasks.fieldLinkedNote}
-                  </label>
-                  <select
-                    value={linkedNoteId}
-                    onChange={(e) => setLinkedNoteId(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-sm text-[var(--ger-ink)]"
-                  >
-                    <option value="">{pt.calendar.fieldNoLinkedNote}</option>
-                    {activeNotes.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.title || pt.notes.untitled}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
-                  {pt.tasks.fieldTags}
-                </label>
-                <input
-                  type="text"
-                  value={tagsRaw}
-                  onChange={(e) => setTagsRaw(e.target.value)}
-                  placeholder={pt.tasks.fieldTagsPlaceholder}
-                  className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3 py-2 text-sm text-[var(--ger-ink)] placeholder:text-[var(--ger-subtle)]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[var(--ger-muted)] mb-1.5">
-                  {pt.tasks.fieldDesc}
-                </label>
-                <textarea
-                  rows={3}
-                  maxLength={1000}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder={pt.tasks.fieldDescPlaceholder}
-                  className="w-full rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-3.5 py-2.5 text-sm text-[var(--ger-ink)] placeholder:text-[var(--ger-subtle)] resize-none"
-                />
-              </div>
-
-              {/* Subtasks Checklist */}
-              <div className="space-y-2 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-3.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium text-[var(--ger-ink-secondary)]">
-                    {pt.tasks.fieldChecklist}
-                  </label>
-                  <span className="font-mono text-[11px] tabular-nums text-[var(--ger-muted)]">
-                    {checklist.filter((c) => c.done).length}/{checklist.length}
-                  </span>
-                </div>
-
-                <div className="space-y-1.5">
-                  {checklist.map((item) => (
-                    <div key={item.id} className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={item.done}
-                        onChange={(e) => {
-                          const next = checklist.map((c) =>
-                            c.id === item.id ? { ...c, done: e.target.checked } : c
-                          );
-                          setChecklist(next);
-                          if (editingTask) {
-                            onUpdateTaskChecklist(editingTask.id, next);
-                          }
-                        }}
-                        className="h-4 w-4 rounded accent-[var(--ger-accent)]"
-                      />
-                      <span
-                        className={`flex-1 text-xs text-[var(--ger-ink)] ${
-                          item.done ? 'line-through opacity-55' : ''
-                        }`}
-                      >
-                        {item.text}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setChecklist((prev) => prev.filter((c) => c.id !== item.id))
-                        }
-                        className="p-1 text-[var(--ger-muted)] hover:text-[var(--ger-negative)] cursor-pointer"
-                      >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex items-center gap-2 pt-1">
-                  <input
-                    type="text"
-                    maxLength={200}
-                    value={newSubtaskText}
-                    onChange={(e) => setNewSubtaskText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddSubtask();
-                      }
-                    }}
-                    placeholder={pt.tasks.addSubtaskPlaceholder}
-                    className="flex-1 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)] px-2.5 py-1.5 text-xs text-[var(--ger-ink)] placeholder:text-[var(--ger-subtle)]"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddSubtask}
-                    disabled={!newSubtaskText.trim()}
-                    className="rounded-lg border border-[var(--ger-border)] bg-[var(--ger-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ger-ink)] hover:bg-[var(--ger-hover)] disabled:opacity-40 cursor-pointer"
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 border-t border-[var(--ger-border)] pt-4">
-                {editingTask ? (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={async () => {
-                      await onDeleteTask(editingTask.id);
-                      setDrawerOpen(false);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--ger-negative)]/30 px-3 py-2 text-xs font-medium text-[var(--ger-negative)] hover:bg-[var(--ger-negative)]/10 cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{pt.tasks.deleteTask}</span>
-                  </button>
-                ) : (
-                  <div />
-                )}
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setDrawerOpen(false)}
-                    disabled={saving}
-                    className="rounded-xl border border-[var(--ger-border)] px-4 py-2 text-xs font-medium text-[var(--ger-muted)] hover:bg-[var(--ger-hover)] cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving || !title.trim()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ger-btn-bg)] px-4 py-2 text-xs font-semibold text-[var(--ger-btn-text)] hover:bg-[var(--ger-btn-hover)] disabled:opacity-50 cursor-pointer"
-                  >
-                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{pt.tasks.saveTask}</span>
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
+      {/* Shared Task Detail / Edit Modal Drawer */}
+      <TaskDetailDrawer
+        open={drawerOpen}
+        editingTask={editingTask}
+        initialStatus={createInitialStatus}
+        initialProject={projectFilter !== 'all' ? projectFilter : ''}
+        notes={notes}
+        language={language}
+        onSaveTask={onSaveTask}
+        onUpdateTaskChecklist={onUpdateTaskChecklist}
+        onDeleteTask={onDeleteTask}
+        onScheduleTaskOnCalendar={onScheduleTaskOnCalendar}
+        onOpenNote={onOpenNote}
+        onClose={() => setDrawerOpen(false)}
+      />
     </div>
   );
 }

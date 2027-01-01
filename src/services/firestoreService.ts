@@ -3,6 +3,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   runTransaction,
@@ -260,9 +261,9 @@ export function subscribeUserWorkspace(
     onSubscriptions: (subscriptions: Subscription[]) => void;
     onGoals: (goals: Goal[]) => void;
     onLoans: (loans: Loan[]) => void;
-    onVentures: (ventures: BusinessVenture[]) => void;
-    onInvoices: (invoices: BusinessInvoice[]) => void;
-    onBusinessExpenses: (expenses: BusinessExpense[]) => void;
+    onVentures?: (ventures: BusinessVenture[]) => void;
+    onInvoices?: (invoices: BusinessInvoice[]) => void;
+    onBusinessExpenses?: (expenses: BusinessExpense[]) => void;
     onError: (error: Error) => void;
   }
 ): () => void {
@@ -281,7 +282,8 @@ export function subscribeUserWorkspace(
         const rawCur = d.currency as CurrencyCode;
         const currency: CurrencyCode = VALID_CURRENCY_SET.has(rawCur) ? rawCur : 'USD';
         const language: LanguageCode = d.language === 'mn' ? 'mn' : 'en';
-        const theme: ThemeMode = d.theme === 'glass' ? 'glass' : 'dark';
+        const theme: ThemeMode =
+          d.theme === 'glass' ? 'glass' : d.theme === 'light' ? 'light' : 'dark';
         const paydayDay = clampPaydayDay(d.paydayDay);
         const exchangeRates = resolveExchangeRates(d.exchangeRates as Partial<ExchangeRatesMap>);
 
@@ -310,7 +312,7 @@ export function subscribeUserWorkspace(
   const accountsPath = `users/${uid}/accounts`;
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'users', uid, 'accounts'), where('uid', '==', uid)),
+      query(collection(db, 'users', uid, 'accounts'), where('uid', '==', uid), limit(60)),
       (snap) => {
         const items: Account[] = snap.docs.map((docSnap) => {
           const d = docSnap.data();
@@ -347,7 +349,7 @@ export function subscribeUserWorkspace(
   const categoriesPath = `users/${uid}/categories`;
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'users', uid, 'categories'), where('uid', '==', uid)),
+      query(collection(db, 'users', uid, 'categories'), where('uid', '==', uid), limit(120)),
       (snap) => {
         const items: Category[] = snap.docs.map((docSnap) => {
           const d = docSnap.data();
@@ -377,7 +379,7 @@ export function subscribeUserWorkspace(
   const txPath = `users/${uid}/transactions`;
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'users', uid, 'transactions'), where('uid', '==', uid)),
+      query(collection(db, 'users', uid, 'transactions'), where('uid', '==', uid), limit(1000)),
       (snap) => {
         const items: Transaction[] = snap.docs.map((docSnap) => {
           const d = docSnap.data();
@@ -417,7 +419,7 @@ export function subscribeUserWorkspace(
   const budgetsPath = `users/${uid}/budgets`;
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'users', uid, 'budgets'), where('uid', '==', uid)),
+      query(collection(db, 'users', uid, 'budgets'), where('uid', '==', uid), limit(100)),
       (snap) => {
         const items: Budget[] = snap.docs.map((docSnap) => {
           const d = docSnap.data();
@@ -445,7 +447,7 @@ export function subscribeUserWorkspace(
   const subscriptionsPath = `users/${uid}/subscriptions`;
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'users', uid, 'subscriptions'), where('uid', '==', uid)),
+      query(collection(db, 'users', uid, 'subscriptions'), where('uid', '==', uid), limit(150)),
       (snap) => {
         const items: Subscription[] = snap.docs.map((docSnap) => {
           const d = docSnap.data();
@@ -514,7 +516,7 @@ export function subscribeUserWorkspace(
   const goalsPath = `users/${uid}/goals`;
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'users', uid, 'goals'), where('uid', '==', uid)),
+      query(collection(db, 'users', uid, 'goals'), where('uid', '==', uid), limit(60)),
       (snap) => {
         const items: Goal[] = snap.docs.map((docSnap) => {
           const d = docSnap.data();
@@ -551,7 +553,7 @@ export function subscribeUserWorkspace(
   const loansPath = `users/${uid}/loans`;
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'users', uid, 'loans'), where('uid', '==', uid)),
+      query(collection(db, 'users', uid, 'loans'), where('uid', '==', uid), limit(60)),
       (snap) => {
         const items: Loan[] = snap.docs.map((docSnap) => {
           const d = docSnap.data();
@@ -587,10 +589,37 @@ export function subscribeUserWorkspace(
     )
   );
 
+  if (callbacks.onVentures && callbacks.onInvoices && callbacks.onBusinessExpenses) {
+    unsubs.push(
+      subscribeBusinessWorkspace(uid, {
+        onVentures: callbacks.onVentures,
+        onInvoices: callbacks.onInvoices,
+        onBusinessExpenses: callbacks.onBusinessExpenses,
+        onError: callbacks.onError,
+      })
+    );
+  }
+
+  return () => {
+    unsubs.forEach((fn) => fn());
+  };
+}
+
+export function subscribeBusinessWorkspace(
+  uid: string,
+  callbacks: {
+    onVentures: (ventures: BusinessVenture[]) => void;
+    onInvoices: (invoices: BusinessInvoice[]) => void;
+    onBusinessExpenses: (expenses: BusinessExpense[]) => void;
+    onError: (error: Error) => void;
+  }
+): () => void {
+  const unsubs: Unsubscribe[] = [];
+
   const venturesPath = `users/${uid}/ventures`;
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'users', uid, 'ventures'), where('uid', '==', uid)),
+      query(collection(db, 'users', uid, 'ventures'), where('uid', '==', uid), limit(100)),
       (snap) => {
         const items: BusinessVenture[] = snap.docs.map((docSnap) => {
           const d = docSnap.data();
@@ -623,7 +652,7 @@ export function subscribeUserWorkspace(
   const invoicesPath = `users/${uid}/invoices`;
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'users', uid, 'invoices'), where('uid', '==', uid)),
+      query(collection(db, 'users', uid, 'invoices'), where('uid', '==', uid), limit(250)),
       (snap) => {
         const items: BusinessInvoice[] = snap.docs.map((docSnap) => {
           const d = docSnap.data();
@@ -660,7 +689,7 @@ export function subscribeUserWorkspace(
   const businessExpensesPath = `users/${uid}/businessExpenses`;
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'users', uid, 'businessExpenses'), where('uid', '==', uid)),
+      query(collection(db, 'users', uid, 'businessExpenses'), where('uid', '==', uid), limit(400)),
       (snap) => {
         const validCategories = new Set<BusinessCategory>([
           'sales',
@@ -2750,6 +2779,71 @@ export async function importBackupAtomic(
       }
 
       await txBatch.commit();
+    }
+
+    // Restore Business Ventures, Invoices, and Business Entries if present in v4 backup
+    if (Array.isArray(payload.ventures) && payload.ventures.length > 0) {
+      const venBatch = writeBatch(db);
+      for (const ven of payload.ventures.slice(0, 100)) {
+        venBatch.set(doc(db, 'users', uid, 'ventures', ven.id), {
+          uid,
+          name: ven.name.trim().slice(0, 80),
+          description: (ven.description ?? '').trim().slice(0, 300),
+          status: ven.status,
+          currency: ven.currency,
+          targetRevenue: Math.max(0, ven.targetRevenue),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await venBatch.commit();
+    }
+
+    if (Array.isArray(payload.invoices) && payload.invoices.length > 0) {
+      const invBatch = writeBatch(db);
+      for (const inv of payload.invoices.slice(0, 250)) {
+        invBatch.set(doc(db, 'users', uid, 'invoices', inv.id), {
+          uid,
+          ventureId: inv.ventureId ?? '',
+          clientName: inv.clientName.trim().slice(0, 80),
+          title: inv.title.trim().slice(0, 100),
+          amount: inv.amount,
+          currency: inv.currency,
+          status: inv.status,
+          dueDate: inv.dueDate ?? '',
+          issueDate: inv.issueDate ?? '',
+          notes: (inv.notes ?? '').trim().slice(0, 300),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await invBatch.commit();
+    }
+
+    if (Array.isArray(payload.businessExpenses) && payload.businessExpenses.length > 0) {
+      for (let i = 0; i < payload.businessExpenses.length; i += 250) {
+        const chunk = payload.businessExpenses.slice(i, i + 250);
+        const beBatch = writeBatch(db);
+        for (const be of chunk) {
+          beBatch.set(doc(db, 'users', uid, 'businessExpenses', be.id), {
+            uid,
+            ventureId: be.ventureId ?? '',
+            type: be.type === 'income' ? 'income' : 'expense',
+            accountId: be.accountId ?? '',
+            mirrorToLedger: Boolean(be.mirrorToLedger),
+            name: be.name.trim().slice(0, 80),
+            amount: be.amount,
+            currency: be.currency,
+            category: be.category,
+            date: be.date,
+            taxDeductible: Boolean(be.taxDeductible),
+            notes: (be.notes ?? '').trim().slice(0, 300),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await beBatch.commit();
+      }
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, basePath);

@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import {
   Account,
   Category,
@@ -422,7 +421,8 @@ function normalizeSpreadsheetCell(cell: unknown): string {
   return String(cell).trim();
 }
 
-export function parseSpreadsheetBufferToTable(buffer: ArrayBuffer): ParsedCsvTable {
+export async function parseSpreadsheetBufferToTable(buffer: ArrayBuffer): Promise<ParsedCsvTable> {
+  const XLSX = await import('xlsx');
   const wb = XLSX.read(buffer, { type: 'array', cellDates: true });
   const firstSheetName = wb.SheetNames[0];
   if (!firstSheetName) {
@@ -491,7 +491,7 @@ export async function parseBankStatementFile(file: File): Promise<{
   // 2) Excel (.xlsx / .xls / .ods) or HTML/XML table exported as .xls/.csv
   if (isBinaryOrMarkupSpreadsheet(buffer, file.name)) {
     try {
-      const table = parseSpreadsheetBufferToTable(buffer);
+      const table = await parseSpreadsheetBufferToTable(buffer);
       if (table.rows.length > 0 || table.headers.length > 0) {
         return { table, rawTextPreview: '' };
       }

@@ -1918,7 +1918,7 @@ test('Build 4: isLoanAutoPayEnabled & shouldAutoPayLoanToday enforce strict opt-
   );
 });
 
-test('Build 4: parseSpreadsheetBufferToTable parses .xlsx with bank metadata header rows and buildImportPreviewRows matches Recurring, Loan, and Transfer', () => {
+test('Build 4: parseSpreadsheetBufferToTable parses .xlsx with bank metadata header rows and buildImportPreviewRows matches Recurring, Loan, and Transfer', async () => {
   // Build an in-memory .xlsx workbook mimicking a Khan Bank statement with metadata banner rows
   const aoa: unknown[][] = [
     ['KHAN BANK STATEMENT'],
@@ -1934,7 +1934,7 @@ test('Build 4: parseSpreadsheetBufferToTable parses .xlsx with bank metadata hea
   XLSX.utils.book_append_sheet(wb, ws, 'Statement');
   const xlsxOut = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
 
-  const table = parseSpreadsheetBufferToTable(xlsxOut);
+  const table = await parseSpreadsheetBufferToTable(xlsxOut);
   assert.deepEqual(table.headers, ['Date', 'Description', 'Debit', 'Credit', 'Notes']);
   assert.equal(table.rows.length, 4);
 

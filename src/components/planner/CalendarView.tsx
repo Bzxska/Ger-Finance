@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Download,
   FileText,
+  GripVertical,
   MapPin,
   Plus,
   Repeat,
@@ -54,9 +55,11 @@ interface CalendarViewProps {
   initialDateISO?: string;
   onCreateEvent: (prefill?: Partial<PlannerEventInput>) => void;
   onEditEvent: (event: PlannerEvent) => void;
+  onSaveEvent?: (input: PlannerEventInput, existingId?: string) => Promise<string | null>;
   onToggleEventCompleted: (eventId: string, completed: boolean) => void;
   onRecordSubscriptionPayment: (sub: Subscription) => void;
   onOpenNote: (noteId: string) => void;
+  onOpenTask?: (taskId: string) => void;
   onOpenTasks: () => void;
   onExportICS: () => void;
 }
@@ -82,9 +85,11 @@ export function CalendarView({
   initialDateISO,
   onCreateEvent,
   onEditEvent,
+  onSaveEvent,
   onToggleEventCompleted,
   onRecordSubscriptionPayment,
   onOpenNote,
+  onOpenTask,
   onOpenTasks,
   onExportICS,
 }: CalendarViewProps) {
@@ -92,6 +97,9 @@ export function CalendarView({
   const todayISO = getTodayISO();
   const [viewMode, setViewMode] = useState<CalendarDisplayMode>('week');
   const [anchorDateISO, setAnchorDateISO] = useState<string>(initialDateISO || todayISO);
+  const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
+  const [resizePreview, setResizePreview] = useState<{ eventId: string; endMin: number } | null>(null);
+  const justResizedRef = useRef(false);
 
   const [enabledCalendars, setEnabledCalendars] = useState<Record<CalendarCategory, boolean>>({
     personal: true,
@@ -106,6 +114,167 @@ export function CalendarView({
   const [showIncome, setShowIncome] = useState(true);
   const [showLoans, setShowLoans] = useState(true);
   const [showTasks, setShowTasks] = useState(true);
+
+  const toEventInput = (
+    ev: PlannerEvent,
+    overrides: Partial<PlannerEventInput>
+  ): PlannerEventInput => ({
+    title: ev.title,
+    date: ev.date,
+    endDate: ev.endDate,
+    startTime: ev.startTime,
+    endTime: ev.endTime,
+    allDay: ev.allDay,
+    calendar: ev.calendar,
+    repeat: ev.repeat,
+    location: ev.location,
+    notes: ev.notes,
+    linkedNoteId: ev.linkedNoteId,
+    linkedTaskId: ev.linkedTaskId,
+    completed: ev.completed,
+    ...overrides,
+  });
+
+  const unscheduledTasks = useMemo(() => {
+    const scheduledTaskIds = new Set(events.map((e) => e.linkedTaskId).filter(Boolean));
+    return tasks
+      .filter((tk) => tk.status !== 'done' && !scheduledTaskIds.has(tk.id))
+      .slice(0, 6);
+  }, [tasks, events]);
+
+  const handleDropOnDate = (e: React.DragEvent, iso: string, forceAllDay = false) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDropTargetKey(null);
+    if (!onSaveEvent) return;
+
+    const eventId = e.dataTransfer.getData('application/x-ger-event');
+    if (eventId) {
+      const ev = events.find((item) => item.id === eventId);
+      if (!ev) return;
+      if (ev.date === iso && (!forceAllDay || ev.allDay)) return;
+      void onSaveEvent(
+        toEventInput(ev, forceAllDay ? { date: iso, allDay: true } : { date: iso }),
+        ev.id
+      );
+      return;
+    }
+
+    const taskId = e.dataTransfer.getData('application/x-ger-task');
+    if (taskId) {
+      const tk = tasks.find((item) => item.id === taskId);
+      if (!tk) return;
+      const start = tk.dueTime || '10:00';
+      const end = minutesToTime(Math.min(23 * 60 + 45, timeToMinutes(start) + 60));
+      void onSaveEvent({
+        title: tk.title,
+        date: iso,
+        endDate: '',
+        startTime: start,
+        endTime: end,
+        allDay: forceAllDay,
+        calendar: 'focus',
+        repeat: 'none',
+        location: '',
+        notes: tk.description,
+        linkedNoteId: tk.linkedNoteId,
+        linkedTaskId: tk.id,
+        completed: false,
+      });
+    }
+  };
+
+  const handleDropOnTimeSlot = (e: React.DragEvent, iso: string, hour: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDropTargetKey(null);
+    if (!onSaveEvent) return;
+
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const halfOffset = e.clientY - rect.top >= HOUR_HEIGHT / 2 ? 30 : 0;
+    const newStartMin = Math.min(23 * 60, Math.max(START_HOUR * 60, hour * 60 + halfOffset));
+
+    const eventId = e.dataTransfer.getData('application/x-ger-event');
+    if (eventId) {
+      const ev = events.find((item) => item.id === eventId);
+      if (!ev) return;
+      const origStart = ev.startTime ? timeToMinutes(ev.startTime) : 9 * 60;
+      const origEnd = ev.endTime ? timeToMinutes(ev.endTime) : origStart + 60;
+      const duration = Math.max(30, origEnd - origStart);
+      const newEndMin = Math.min(23 * 60 + 55, newStartMin + duration);
+      void onSaveEvent(
+        toEventInput(ev, {
+          date: iso,
+          allDay: false,
+          startTime: minutesToTime(newStartMin),
+          endTime: minutesToTime(newEndMin),
+        }),
+        ev.id
+      );
+      return;
+    }
+
+    const taskId = e.dataTransfer.getData('application/x-ger-task');
+    if (taskId) {
+      const tk = tasks.find((item) => item.id === taskId);
+      if (!tk) return;
+      const newEndMin = Math.min(23 * 60 + 55, newStartMin + 60);
+      void onSaveEvent({
+        title: tk.title,
+        date: iso,
+        endDate: '',
+        startTime: minutesToTime(newStartMin),
+        endTime: minutesToTime(newEndMin),
+        allDay: false,
+        calendar: 'focus',
+        repeat: 'none',
+        location: '',
+        notes: tk.description,
+        linkedNoteId: tk.linkedNoteId,
+        linkedTaskId: tk.id,
+        completed: false,
+      });
+    }
+  };
+
+  const handleStartResize = (
+    e: React.PointerEvent,
+    ev: PlannerEvent,
+    startMin: number,
+    origEndMin: number
+  ) => {
+    if (!onSaveEvent) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const startY = e.clientY;
+    let latestEndMin = origEndMin;
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const deltaY = moveEvent.clientY - startY;
+      const deltaMins = Math.round(((deltaY / HOUR_HEIGHT) * 60) / 15) * 15;
+      latestEndMin = Math.min((END_HOUR + 1) * 60, Math.max(startMin + 30, origEndMin + deltaMins));
+      setResizePreview({ eventId: ev.id, endMin: latestEndMin });
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setResizePreview(null);
+      justResizedRef.current = true;
+      window.setTimeout(() => {
+        justResizedRef.current = false;
+      }, 150);
+      if (latestEndMin !== origEndMin) {
+        void onSaveEvent(
+          toEventInput(ev, { endTime: minutesToTime(Math.min(23 * 60 + 55, latestEndMin)) }),
+          ev.id
+        );
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
 
   const anchorDate = useMemo(() => parseISODateLocal(anchorDateISO), [anchorDateISO]);
   const weekdays = language === 'mn' ? WEEKDAYS_MN : WEEKDAYS_EN;
@@ -256,7 +425,8 @@ export function CalendarView({
           if (ov.subscription) {
             onRecordSubscriptionPayment(ov.subscription);
           } else if (ov.task) {
-            onOpenTasks();
+            if (onOpenTask) onOpenTask(ov.task.id);
+            else onOpenTasks();
           }
         }}
         style={{
@@ -302,10 +472,21 @@ export function CalendarView({
             const dayEvs = (eventsByDate.get(iso) ?? []).filter((x) => x.event.allDay || !x.event.startTime);
             const dayOvs = overlaysByDate.get(iso) ?? [];
 
+            const allDayKey = `allday:${iso}`;
             return (
               <div
                 key={iso}
-                className="border-r last:border-r-0 border-[var(--ger-border)] p-2 min-w-0 space-y-1.5"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDropTargetKey(allDayKey);
+                }}
+                onDragLeave={() => {
+                  if (dropTargetKey === allDayKey) setDropTargetKey(null);
+                }}
+                onDrop={(e) => handleDropOnDate(e, iso, true)}
+                className={`border-r last:border-r-0 border-[var(--ger-border)] p-2 min-w-0 space-y-1.5 transition-colors ${
+                  dropTargetKey === allDayKey ? 'bg-[var(--ger-accent-soft)]' : ''
+                }`}
               >
                 <button
                   type="button"
@@ -335,12 +516,17 @@ export function CalendarView({
                         <button
                           key={item.instanceKey}
                           type="button"
+                          draggable={Boolean(onSaveEvent)}
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData('application/x-ger-event', item.event.id);
+                            e.dataTransfer.effectAllowed = 'move';
+                          }}
                           onClick={() => onEditEvent(item.event)}
                           style={{
                             backgroundColor: meta.softBg,
                             borderColor: meta.border,
                           }}
-                          className="w-full rounded-md border px-1.5 py-0.5 text-left text-[11px] font-medium text-[var(--ger-ink)] truncate cursor-pointer hover:brightness-110"
+                          className="w-full rounded-md border px-1.5 py-0.5 text-left text-[11px] font-medium text-[var(--ger-ink)] truncate cursor-grab active:cursor-grabbing hover:brightness-110"
                         >
                           {item.event.title}
                         </button>
@@ -388,24 +574,40 @@ export function CalendarView({
                   key={iso}
                   className="relative border-r last:border-r-0 border-[var(--ger-border)]"
                 >
-                  {/* Interactive hour slots */}
-                  {HOURS.map((h) => (
-                    <button
-                      key={h}
-                      type="button"
-                      onClick={() =>
-                        onCreateEvent({
-                          date: iso,
-                          allDay: false,
-                          startTime: `${String(h).padStart(2, '0')}:00`,
-                          endTime: `${String(Math.min(23, h + 1)).padStart(2, '0')}:00`,
-                        })
-                      }
-                      aria-label={`Schedule on ${iso} at ${String(h).padStart(2, '0')}:00`}
-                      style={{ height: `${HOUR_HEIGHT}px` }}
-                      className="block w-full border-b border-[var(--ger-border)]/60 hover:bg-[var(--ger-hover)]/60 transition-colors cursor-pointer"
-                    />
-                  ))}
+                  {/* Interactive hour slots (click to create or drop event/task) */}
+                  {HOURS.map((h) => {
+                    const slotKey = `slot:${iso}:${h}`;
+                    const isOver = dropTargetKey === slotKey;
+                    return (
+                      <button
+                        key={h}
+                        type="button"
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (dropTargetKey !== slotKey) setDropTargetKey(slotKey);
+                        }}
+                        onDragLeave={() => {
+                          if (dropTargetKey === slotKey) setDropTargetKey(null);
+                        }}
+                        onDrop={(e) => handleDropOnTimeSlot(e, iso, h)}
+                        onClick={() =>
+                          onCreateEvent({
+                            date: iso,
+                            allDay: false,
+                            startTime: `${String(h).padStart(2, '0')}:00`,
+                            endTime: `${String(Math.min(23, h + 1)).padStart(2, '0')}:00`,
+                          })
+                        }
+                        aria-label={`Schedule on ${iso} at ${String(h).padStart(2, '0')}:00`}
+                        style={{ height: `${HOUR_HEIGHT}px` }}
+                        className={`block w-full border-b border-[var(--ger-border)]/60 transition-colors cursor-pointer ${
+                          isOver
+                            ? 'bg-[var(--ger-accent-soft)] ring-1 ring-inset ring-[var(--ger-accent)]'
+                            : 'hover:bg-[var(--ger-hover)]/60'
+                        }`}
+                      />
+                    );
+                  })}
 
                   {/* Current time hairline */}
                   {isToday && nowLineTop !== null ? (
@@ -418,33 +620,51 @@ export function CalendarView({
                     </div>
                   ) : null}
 
-                  {/* Positioned timed events */}
+                  {/* Positioned timed events (draggable + bottom-edge resizable) */}
                   {timedEvents.map((item) => {
                     const ev = item.event;
                     const meta = CALENDAR_CATEGORY_MAP[ev.calendar];
                     const startMin = Math.max(START_HOUR * 60, timeToMinutes(ev.startTime));
                     const rawEndMin = ev.endTime ? timeToMinutes(ev.endTime) : startMin + 60;
-                    const endMin = Math.min((END_HOUR + 1) * 60, Math.max(startMin + 30, rawEndMin));
+                    const isResizing = resizePreview?.eventId === ev.id;
+                    const effectiveEndMin = isResizing ? resizePreview.endMin : rawEndMin;
+                    const endMin = Math.min((END_HOUR + 1) * 60, Math.max(startMin + 30, effectiveEndMin));
                     const topPx = ((startMin - START_HOUR * 60) / 60) * HOUR_HEIGHT;
                     const heightPx = Math.max(28, ((endMin - startMin) / 60) * HOUR_HEIGHT - 3);
+                    const displayEnd = isResizing
+                      ? minutesToTime(Math.min(23 * 60 + 55, endMin))
+                      : ev.endTime || minutesToTime(startMin + 60);
 
                     return (
-                      <button
+                      <div
                         key={item.instanceKey}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
+                        draggable={Boolean(onSaveEvent) && !isResizing}
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData('application/x-ger-event', ev.id);
+                          e.dataTransfer.effectAllowed = 'move';
+                        }}
                         onClick={(e) => {
                           e.stopPropagation();
+                          if (justResizedRef.current) return;
                           onEditEvent(ev);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onEditEvent(ev);
+                          }
                         }}
                         style={{
                           top: `${topPx + 1}px`,
                           height: `${heightPx}px`,
                           backgroundColor: meta.softBg,
-                          borderColor: meta.border,
+                          borderColor: isResizing ? 'var(--ger-accent)' : meta.border,
                         }}
-                        className={`absolute inset-x-1 z-10 rounded-lg border px-2 py-1 text-left overflow-hidden hover:brightness-110 transition-all cursor-pointer ${
+                        className={`group absolute inset-x-1 z-10 rounded-lg border px-2 py-1 text-left overflow-hidden hover:brightness-110 transition-colors cursor-grab active:cursor-grabbing select-none ${
                           ev.completed ? 'opacity-60' : ''
-                        }`}
+                        } ${isResizing ? 'ring-1 ring-[var(--ger-accent)] z-30' : ''}`}
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span
@@ -460,11 +680,22 @@ export function CalendarView({
                         </div>
                         {heightPx >= 40 ? (
                           <div className="text-[10px] font-mono tabular-nums text-[var(--ger-muted)] truncate">
-                            {ev.startTime}–{ev.endTime || minutesToTime(startMin + 60)}
+                            {ev.startTime}–{displayEnd}
                             {ev.location ? ` · ${ev.location}` : ''}
                           </div>
                         ) : null}
-                      </button>
+
+                        {/* 15-minute bottom-edge resize handle */}
+                        {onSaveEvent ? (
+                          <div
+                            onPointerDown={(e) => handleStartResize(e, ev, startMin, endMin)}
+                            title={language === 'mn' ? 'Хугацаа сунгах' : 'Drag to resize duration'}
+                            className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                          >
+                            <span className="h-0.5 w-6 rounded-full bg-[var(--ger-ink)]/40" />
+                          </div>
+                        ) : null}
+                      </div>
                     );
                   })}
                 </div>
@@ -727,6 +958,37 @@ export function CalendarView({
               ))}
             </div>
           </div>
+
+          {/* Draggable Unscheduled Tasks Rail */}
+          {onSaveEvent && unscheduledTasks.length > 0 ? (
+            <div className="space-y-2 border-t border-[var(--ger-border)] pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[var(--ger-ink)]">
+                  {language === 'mn' ? 'Цаг төлөвлөх ажлууд' : 'Time-Block Tasks'}
+                </p>
+                <span className="text-[10px] text-[var(--ger-subtle)]">
+                  {language === 'mn' ? 'Чирж тавих' : 'Drag to slot'}
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {unscheduledTasks.map((tk) => (
+                  <div
+                    key={tk.id}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('application/x-ger-task', tk.id);
+                      e.dataTransfer.effectAllowed = 'copyMove';
+                    }}
+                    onClick={() => (onOpenTask ? onOpenTask(tk.id) : onOpenTasks())}
+                    className="flex items-center gap-1.5 rounded-lg border border-[var(--ger-border)] bg-[var(--ger-recessed)] px-2 py-1.5 text-xs text-[var(--ger-ink-secondary)] hover:border-[var(--ger-accent)]/50 hover:text-[var(--ger-ink)] cursor-grab active:cursor-grabbing transition-colors"
+                  >
+                    <GripVertical className="h-3 w-3 shrink-0 text-[var(--ger-subtle)]" aria-hidden="true" />
+                    <span className="truncate font-medium flex-1">{tk.title}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </aside>
 
         {/* Active View Surface */}
@@ -752,13 +1014,26 @@ export function CalendarView({
                   const dayEvs = eventsByDate.get(iso) ?? [];
                   const dayOvs = overlaysByDate.get(iso) ?? [];
 
+                  const monthCellKey = `month:${iso}`;
+                  const isCellDrop = dropTargetKey === monthCellKey;
+
                   return (
                     <div
                       key={iso}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (dropTargetKey !== monthCellKey) setDropTargetKey(monthCellKey);
+                      }}
+                      onDragLeave={() => {
+                        if (dropTargetKey === monthCellKey) setDropTargetKey(null);
+                      }}
+                      onDrop={(e) => handleDropOnDate(e, iso, false)}
                       onClick={() => onCreateEvent({ date: iso })}
-                      className={`min-h-[112px] border-r border-b border-[var(--ger-border)] p-2 transition-colors hover:bg-[var(--ger-hover)]/45 cursor-pointer ${
-                        !inMonth ? 'opacity-45 bg-[var(--ger-recessed)]/40' : ''
-                      }`}
+                      className={`min-h-[112px] border-r border-b border-[var(--ger-border)] p-2 transition-colors cursor-pointer ${
+                        isCellDrop
+                          ? 'bg-[var(--ger-accent-soft)] ring-1 ring-inset ring-[var(--ger-accent)]'
+                          : 'hover:bg-[var(--ger-hover)]/45'
+                      } ${!inMonth ? 'opacity-45 bg-[var(--ger-recessed)]/40' : ''}`}
                     >
                       <div className="flex items-center justify-between mb-1.5">
                         <span
@@ -779,6 +1054,11 @@ export function CalendarView({
                             <button
                               key={item.instanceKey}
                               type="button"
+                              draggable={Boolean(onSaveEvent)}
+                              onDragStart={(e) => {
+                                e.dataTransfer.setData('application/x-ger-event', item.event.id);
+                                e.dataTransfer.effectAllowed = 'move';
+                              }}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 onEditEvent(item.event);
@@ -787,7 +1067,7 @@ export function CalendarView({
                                 backgroundColor: meta.softBg,
                                 borderColor: meta.border,
                               }}
-                              className={`w-full flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-left text-[11px] font-medium text-[var(--ger-ink)] truncate hover:brightness-110 cursor-pointer ${
+                              className={`w-full flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-left text-[11px] font-medium text-[var(--ger-ink)] truncate hover:brightness-110 cursor-grab active:cursor-grabbing ${
                                 item.event.completed ? 'line-through opacity-60' : ''
                               }`}
                             >

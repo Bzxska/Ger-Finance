@@ -5,6 +5,8 @@ import {
   NoteBlock,
   PlannerEvent,
   PlannerEventInput,
+  PlannerHabit,
+  PlannerHabitInput,
   PlannerNote,
   PlannerNoteInput,
   PlannerTask,
@@ -15,13 +17,17 @@ import {
 import { generateSafeId } from '../services/firestoreService';
 import {
   deletePlannerEvent,
+  deletePlannerHabit,
   deletePlannerNote,
   deletePlannerTask,
+  restorePlannerCollections,
   savePlannerEvent,
+  savePlannerHabit,
   savePlannerNote,
   savePlannerTask,
   subscribePlannerWorkspace,
   togglePlannerEventCompleted,
+  togglePlannerHabitDate,
   togglePlannerNotePinned,
   updatePlannerTaskChecklist,
   updatePlannerTaskStatus,
@@ -52,6 +58,7 @@ export function usePlannerWorkspace({
   const [events, setEvents] = useState<PlannerEvent[]>([]);
   const [tasks, setTasks] = useState<PlannerTask[]>([]);
   const [notes, setNotes] = useState<PlannerNote[]>([]);
+  const [habits, setHabits] = useState<PlannerHabit[]>([]);
   const [loadingPlanner, setLoadingPlanner] = useState(false);
 
   const pt = getPlannerTranslations(language);
@@ -61,6 +68,7 @@ export function usePlannerWorkspace({
       setEvents([]);
       setTasks([]);
       setNotes([]);
+      setHabits([]);
       setLoadingPlanner(false);
       return;
     }
@@ -69,8 +77,9 @@ export function usePlannerWorkspace({
     let gotEvents = false;
     let gotTasks = false;
     let gotNotes = false;
+    let gotHabits = false;
     const maybeReady = () => {
-      if (gotEvents && gotTasks && gotNotes) {
+      if (gotEvents && gotTasks && gotNotes && gotHabits) {
         setLoadingPlanner(false);
       }
     };
@@ -89,6 +98,11 @@ export function usePlannerWorkspace({
       onNotes: (list) => {
         setNotes(list);
         gotNotes = true;
+        maybeReady();
+      },
+      onHabits: (list) => {
+        setHabits(list);
+        gotHabits = true;
         maybeReady();
       },
       onError: () => {
@@ -341,10 +355,64 @@ export function usePlannerWorkspace({
     [pushToast, pt.toasts.mdExported]
   );
 
+  const handleSaveHabit = useCallback(
+    async (input: PlannerHabitInput, existingId?: string): Promise<string | null> => {
+      if (!uid) return null;
+      try {
+        const id = await savePlannerHabit(uid, input, existingId);
+        pushToast('success', pt.toasts.habitSaved);
+        return id;
+      } catch {
+        pushToast('error', pt.toasts.syncError);
+        return null;
+      }
+    },
+    [uid, pushToast, pt.toasts.habitSaved, pt.toasts.syncError]
+  );
+
+  const handleToggleHabitDate = useCallback(
+    async (habit: PlannerHabit, dateISO: string) => {
+      if (!uid) return;
+      try {
+        await togglePlannerHabitDate(uid, habit.id, habit.completedDates, dateISO);
+      } catch {
+        pushToast('error', pt.toasts.syncError);
+      }
+    },
+    [uid, pushToast, pt.toasts.syncError]
+  );
+
+  const handleDeleteHabit = useCallback(
+    async (habitId: string) => {
+      if (!uid) return;
+      try {
+        await deletePlannerHabit(uid, habitId);
+        pushToast('info', pt.toasts.habitDeleted);
+      } catch {
+        pushToast('error', pt.toasts.syncError);
+      }
+    },
+    [uid, pushToast, pt.toasts.habitDeleted, pt.toasts.syncError]
+  );
+
+  const handleRestorePlannerData = useCallback(
+    async (data: {
+      plannerEvents?: Array<Omit<PlannerEvent, 'uid' | 'createdAtMs' | 'updatedAtMs'>>;
+      plannerTasks?: Array<Omit<PlannerTask, 'uid' | 'createdAtMs' | 'updatedAtMs'>>;
+      plannerNotes?: Array<Omit<PlannerNote, 'uid' | 'createdAtMs' | 'updatedAtMs'>>;
+      plannerHabits?: Array<Omit<PlannerHabit, 'uid' | 'createdAtMs' | 'updatedAtMs'>>;
+    }) => {
+      if (!uid) return;
+      await restorePlannerCollections(uid, data);
+    },
+    [uid]
+  );
+
   return {
     events,
     tasks,
     notes,
+    habits,
     loadingPlanner,
     handleSaveEvent,
     handleToggleEventCompleted,
@@ -359,6 +427,10 @@ export function usePlannerWorkspace({
     handleSaveNote,
     handleToggleNotePinned,
     handleDeleteNote,
+    handleSaveHabit,
+    handleToggleHabitDate,
+    handleDeleteHabit,
+    handleRestorePlannerData,
     handleExportICS,
     handleExportNoteMarkdown,
   };

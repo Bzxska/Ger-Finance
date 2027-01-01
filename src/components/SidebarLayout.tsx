@@ -420,13 +420,13 @@ export function SidebarLayout({
                       <div
                         role="group"
                         aria-label={t.nav.theme}
-                        className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
+                        className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
                       >
                         <button
                           type="button"
                           onClick={() => onChangeTheme('dark')}
                           aria-pressed={theme === 'dark'}
-                          className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                          className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                             theme === 'dark'
                               ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                               : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -437,9 +437,22 @@ export function SidebarLayout({
                         </button>
                         <button
                           type="button"
+                          onClick={() => onChangeTheme('light')}
+                          aria-pressed={theme === 'light'}
+                          className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                            theme === 'light'
+                              ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
+                              : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
+                          }`}
+                        >
+                          <Sun className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>{t.nav.lightMode}</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => onChangeTheme('glass')}
                           aria-pressed={theme === 'glass'}
-                          className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                          className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                             theme === 'glass'
                               ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                               : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -767,11 +780,12 @@ export function SidebarLayout({
               <div
                 role="group"
                 aria-label={t.nav.theme}
-                className="grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
+                className="grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
               >
                 {(
                   [
                     { id: 'dark', label: t.nav.darkMode, icon: Moon },
+                    { id: 'light', label: t.nav.lightMode, icon: Sun },
                     { id: 'glass', label: t.nav.glassMode, icon: Sparkles },
                   ] as const
                 ).map((mode) => {

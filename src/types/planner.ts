@@ -200,6 +200,28 @@ export interface PlannerNoteInput {
   blocks: NoteBlock[];
 }
 
+export interface PlannerHabit {
+  id: string;
+  uid: string;
+  title: string;
+  color: string;
+  targetDaysPerWeek: number;
+  completedDates: string[]; // YYYY-MM-DD (bounded <= 90)
+  archived: boolean;
+  order: number;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface PlannerHabitInput {
+  title: string;
+  color: string;
+  targetDaysPerWeek: number;
+  completedDates?: string[];
+  archived?: boolean;
+  order?: number;
+}
+
 export interface NoteTemplate {
   id: string;
   titleEn: string;

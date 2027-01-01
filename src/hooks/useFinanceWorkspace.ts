@@ -31,6 +31,7 @@ import {
   saveSubscription,
   saveTransactionAtomic,
   setAccountArchived,
+  subscribeBusinessWorkspace,
   subscribeUserWorkspace,
   toggleSubscriptionActive,
   updateCustomCategory,
@@ -509,9 +510,11 @@ function createFreshSandboxWorkspace(uid: string) {
 
 export function useFinanceWorkspace(options?: {
   onNavigateToSubscriptions?: () => void;
+  enableBusinessSync?: boolean;
 }) {
   const onNavigateToSubscriptionsRef = useRef(options?.onNavigateToSubscriptions);
   onNavigateToSubscriptionsRef.current = options?.onNavigateToSubscriptions;
+  const enableBusinessSync = Boolean(options?.enableBusinessSync);
 
   const params =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
@@ -547,7 +550,7 @@ export function useFinanceWorkspace(options?: {
   const [guestTheme, setGuestTheme] = useState<ThemeMode>(() => {
     try {
       const saved = window.localStorage.getItem('ger_finance_theme');
-      return saved === 'glass' ? 'glass' : 'dark';
+      return saved === 'glass' ? 'glass' : saved === 'light' ? 'light' : 'dark';
     } catch {
       return 'dark';
     }
@@ -600,13 +603,13 @@ export function useFinanceWorkspace(options?: {
     [goals]
   );
 
-  // Synchronize HTML root dark/glass class and color-scheme
+  // Synchronize HTML root dark/light/glass class and color-scheme
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', activeTheme === 'dark');
-    root.classList.remove('light');
+    root.classList.toggle('light', activeTheme === 'light');
     root.classList.toggle('glass', activeTheme === 'glass');
-    root.style.colorScheme = 'dark';
+    root.style.colorScheme = activeTheme === 'light' ? 'light' : 'dark';
     try {
       window.localStorage.setItem('ger_finance_theme', activeTheme);
     } catch {
@@ -1089,9 +1092,6 @@ export function useFinanceWorkspace(options?: {
         let gotSubscriptions = false;
         let gotGoals = false;
         let gotLoans = false;
-        let gotVentures = false;
-        let gotInvoices = false;
-        let gotBusinessExpenses = false;
 
         const maybeFinishLoading = () => {
           if (
@@ -1101,10 +1101,7 @@ export function useFinanceWorkspace(options?: {
             gotBudgets &&
             gotSubscriptions &&
             gotGoals &&
-            gotLoans &&
-            gotVentures &&
-            gotInvoices &&
-            gotBusinessExpenses
+            gotLoans
           ) {
             setLoadingData(false);
           }
@@ -1165,21 +1162,6 @@ export function useFinanceWorkspace(options?: {
             gotLoans = true;
             maybeFinishLoading();
           },
-          onVentures: (list) => {
-            setVentures(list);
-            gotVentures = true;
-            maybeFinishLoading();
-          },
-          onInvoices: (list) => {
-            setInvoices(list);
-            gotInvoices = true;
-            maybeFinishLoading();
-          },
-          onBusinessExpenses: (list) => {
-            setBusinessExpenses(list);
-            gotBusinessExpenses = true;
-            maybeFinishLoading();
-          },
           onError: (err) => {
             setLoadingData(false);
             pushToast('error', 'Sync error', err.message.slice(0, 120));
@@ -1200,6 +1182,20 @@ export function useFinanceWorkspace(options?: {
       if (unsubWorkspace) unsubWorkspace();
     };
   }, [isAutostartSandbox, pushToast]);
+
+  // Lazy-subscribe to Business collections only when Business, Settings, or Command Palette is open
+  useEffect(() => {
+    if (isAutostartSandbox || !user || !enableBusinessSync) return;
+    const unsubBusiness = subscribeBusinessWorkspace(user.uid, {
+      onVentures: setVentures,
+      onInvoices: setInvoices,
+      onBusinessExpenses: setBusinessExpenses,
+      onError: (err) => {
+        pushToast('error', 'Business sync error', err.message.slice(0, 120));
+      },
+    });
+    return () => unsubBusiness();
+  }, [enableBusinessSync, isAutostartSandbox, user, pushToast]);
 
   const handleSignIn = useCallback(async () => {
     setSigningIn(true);
@@ -1288,9 +1284,9 @@ export function useFinanceWorkspace(options?: {
       setGuestTheme(nextTheme);
       const root = document.documentElement;
       root.classList.toggle('dark', nextTheme === 'dark');
-      root.classList.remove('light');
+      root.classList.toggle('light', nextTheme === 'light');
       root.classList.toggle('glass', nextTheme === 'glass');
-      root.style.colorScheme = 'dark';
+      root.style.colorScheme = nextTheme === 'light' ? 'light' : 'dark';
       try {
         window.localStorage.setItem('ger_finance_theme', nextTheme);
       } catch {
@@ -2528,6 +2524,15 @@ export function useFinanceWorkspace(options?: {
         );
         setGoals((payload.goals ?? []).map((g) => ({ ...g, uid: 'sandbox_user' })));
         setLoans((payload.loans ?? []).map((l) => ({ ...l, uid: 'sandbox_user' })));
+        if (payload.ventures) {
+          setVentures(payload.ventures.map((v) => ({ ...v, uid: 'sandbox_user' })));
+        }
+        if (payload.invoices) {
+          setInvoices(payload.invoices.map((inv) => ({ ...inv, uid: 'sandbox_user' })));
+        }
+        if (payload.businessExpenses) {
+          setBusinessExpenses(payload.businessExpenses.map((be) => ({ ...be, uid: 'sandbox_user' })));
+        }
         pushToast(
           'success',
           t.toasts.backupRestored,

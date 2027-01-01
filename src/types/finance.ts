@@ -2,7 +2,7 @@ export type CurrencyCode = 'USD' | 'MNT' | 'EUR' | 'CNY';
 
 export type LanguageCode = 'en' | 'mn';
 
-export type ThemeMode = 'dark' | 'glass';
+export type ThemeMode = 'dark' | 'light' | 'glass';
 
 export type BankCode =
   | 'khan'
@@ -550,7 +550,7 @@ export interface ToastItem {
 }
 
 export interface BackupPayload {
-  version: 1 | 2 | 3;
+  version: 1 | 2 | 3 | 4;
   exportedAt: string;
   currency: CurrencyCode;
   language?: LanguageCode;
@@ -674,5 +674,72 @@ export interface BackupPayload {
     date: string;
     taxDeductible: boolean;
     notes: string;
+  }>;
+  plannerEvents?: Array<{
+    id: string;
+    title: string;
+    date: string;
+    endDate: string;
+    startTime: string;
+    endTime: string;
+    allDay: boolean;
+    calendar: 'personal' | 'work' | 'focus' | 'health' | 'finance' | 'social';
+    repeat: 'none' | 'daily' | 'weekly' | 'monthly';
+    location: string;
+    notes: string;
+    linkedNoteId: string;
+    linkedTaskId: string;
+    completed: boolean;
+  }>;
+  plannerTasks?: Array<{
+    id: string;
+    title: string;
+    description: string;
+    status: 'todo' | 'in_progress' | 'done';
+    priority: 'low' | 'medium' | 'high' | 'urgent';
+    dueDate: string;
+    dueTime: string;
+    project: string;
+    tags: string[];
+    checklist: Array<{ id: string; text: string; done: boolean }>;
+    linkedNoteId: string;
+    order: number;
+  }>;
+  plannerNotes?: Array<{
+    id: string;
+    title: string;
+    icon: string;
+    folder: 'general' | 'projects' | 'meetings' | 'journal' | 'finance' | 'wiki';
+    parentId: string;
+    pinned: boolean;
+    archived: boolean;
+    tags: string[];
+    linkedDate: string;
+    blocks: Array<{
+      id: string;
+      type:
+        | 'paragraph'
+        | 'h1'
+        | 'h2'
+        | 'h3'
+        | 'todo'
+        | 'bullet'
+        | 'numbered'
+        | 'callout'
+        | 'quote'
+        | 'code'
+        | 'divider';
+      content: string;
+      checked?: boolean;
+    }>;
+  }>;
+  plannerHabits?: Array<{
+    id: string;
+    title: string;
+    color: string;
+    targetDaysPerWeek: number;
+    completedDates: string[];
+    archived: boolean;
+    order: number;
   }>;
 }

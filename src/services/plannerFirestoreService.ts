@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -10,6 +11,7 @@ import {
   Timestamp,
   Unsubscribe,
   updateDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import {
@@ -20,6 +22,8 @@ import {
   NoteFolder,
   PlannerEvent,
   PlannerEventInput,
+  PlannerHabit,
+  PlannerHabitInput,
   PlannerNote,
   PlannerNoteInput,
   PlannerTask,
@@ -127,10 +131,25 @@ function sanitizeBlocks(blocks: NoteBlock[] | undefined): NoteBlock[] {
   });
 }
 
+function sanitizeCompletedDates(dates: string[] | undefined): string[] {
+  if (!Array.isArray(dates)) return [];
+  const seen = new Set<string>();
+  const valid: string[] = [];
+  for (const d of dates) {
+    const clean = String(d ?? '').trim();
+    if (!ISO_DATE_RE.test(clean) || seen.has(clean)) continue;
+    seen.add(clean);
+    valid.push(clean);
+  }
+  valid.sort((a, b) => b.localeCompare(a));
+  return valid.slice(0, 90);
+}
+
 export interface PlannerSnapshotHandlers {
   onEvents: (events: PlannerEvent[]) => void;
   onTasks: (tasks: PlannerTask[]) => void;
   onNotes: (notes: PlannerNote[]) => void;
+  onHabits: (habits: PlannerHabit[]) => void;
   onError?: (err: Error) => void;
 }
 
@@ -141,6 +160,7 @@ export function subscribePlannerWorkspace(
   const eventsPath = `users/${uid}/plannerEvents`;
   const tasksPath = `users/${uid}/plannerTasks`;
   const notesPath = `users/${uid}/plannerNotes`;
+  const habitsPath = `users/${uid}/plannerHabits`;
 
   const unsubEvents = onSnapshot(
     query(collection(db, 'users', uid, 'plannerEvents'), limit(300)),
@@ -269,10 +289,42 @@ export function subscribePlannerWorkspace(
     }
   );
 
+  const unsubHabits = onSnapshot(
+    query(collection(db, 'users', uid, 'plannerHabits'), limit(60)),
+    (snap) => {
+      const items: PlannerHabit[] = snap.docs.map((d) => {
+        const data = d.data();
+        const targetRaw = typeof data.targetDaysPerWeek === 'number' ? Math.round(data.targetDaysPerWeek) : 7;
+        return {
+          id: d.id,
+          uid: String(data.uid ?? uid),
+          title: String(data.title ?? ''),
+          color: String(data.color ?? '#C8294A'),
+          targetDaysPerWeek: Math.min(7, Math.max(1, targetRaw)),
+          completedDates: sanitizeCompletedDates(Array.isArray(data.completedDates) ? data.completedDates.map(String) : []),
+          archived: Boolean(data.archived),
+          order: typeof data.order === 'number' ? data.order : 0,
+          createdAtMs: toMillis(data.createdAt),
+          updatedAtMs: toMillis(data.updatedAt),
+        };
+      });
+      items.sort((a, b) => (a.order - b.order) || ((a.createdAtMs ?? 0) - (b.createdAtMs ?? 0)));
+      handlers.onHabits(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, habitsPath);
+      } catch (wrapped) {
+        handlers.onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+
   return () => {
     unsubEvents();
     unsubTasks();
     unsubNotes();
+    unsubHabits();
   };
 }
 
@@ -497,5 +549,218 @@ export async function deletePlannerNote(uid: string, noteId: string): Promise<vo
     await deleteDoc(doc(db, 'users', uid, 'plannerNotes', noteId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// --- Habits CRUD ---
+
+export async function savePlannerHabit(
+  uid: string,
+  input: PlannerHabitInput,
+  existingId?: string
+): Promise<string> {
+  const id = existingId && SAFE_ID_RE.test(existingId) ? existingId : generateSafeId('hab');
+  const path = `users/${uid}/plannerHabits/${id}`;
+  const cleanTitle = input.title.trim().slice(0, 80) || 'Daily Habit';
+  const cleanColor = (input.color || '#C8294A').trim().slice(0, 24) || '#C8294A';
+  const targetDaysPerWeek = Math.min(7, Math.max(1, Math.round(input.targetDaysPerWeek || 7)));
+
+  const payload = {
+    title: cleanTitle,
+    color: cleanColor,
+    targetDaysPerWeek,
+    completedDates: sanitizeCompletedDates(input.completedDates),
+    archived: Boolean(input.archived),
+    order: typeof input.order === 'number' && Number.isFinite(input.order) ? input.order : Date.now() % 100000000,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const ref = doc(db, 'users', uid, 'plannerHabits', id);
+    if (existingId) {
+      await updateDoc(ref, payload);
+    } else {
+      await setDoc(ref, {
+        uid,
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, existingId ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function togglePlannerHabitDate(
+  uid: string,
+  habitId: string,
+  currentDates: string[],
+  dateISO: string
+): Promise<void> {
+  if (!ISO_DATE_RE.test(dateISO)) return;
+  const path = `users/${uid}/plannerHabits/${habitId}`;
+  const exists = currentDates.includes(dateISO);
+  const nextDates = sanitizeCompletedDates(
+    exists ? currentDates.filter((d) => d !== dateISO) : [...currentDates, dateISO]
+  );
+  try {
+    await updateDoc(doc(db, 'users', uid, 'plannerHabits', habitId), {
+      completedDates: nextDates,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deletePlannerHabit(uid: string, habitId: string): Promise<void> {
+  const path = `users/${uid}/plannerHabits/${habitId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'plannerHabits', habitId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// --- Full Backup Restore for Planner Collections ---
+
+export async function restorePlannerCollections(
+  uid: string,
+  data: {
+    plannerEvents?: Array<Omit<PlannerEvent, 'uid' | 'createdAtMs' | 'updatedAtMs'>>;
+    plannerTasks?: Array<Omit<PlannerTask, 'uid' | 'createdAtMs' | 'updatedAtMs'>>;
+    plannerNotes?: Array<Omit<PlannerNote, 'uid' | 'createdAtMs' | 'updatedAtMs'>>;
+    plannerHabits?: Array<Omit<PlannerHabit, 'uid' | 'createdAtMs' | 'updatedAtMs'>>;
+  }
+): Promise<void> {
+  const subcollections: Array<'plannerEvents' | 'plannerTasks' | 'plannerNotes' | 'plannerHabits'> = [
+    'plannerEvents',
+    'plannerTasks',
+    'plannerNotes',
+    'plannerHabits',
+  ];
+
+  const ops: Array<{ type: 'delete' | 'set'; ref: ReturnType<typeof doc>; payload?: Record<string, unknown> }> = [];
+
+  for (const colName of subcollections) {
+    if (!Array.isArray(data[colName])) continue;
+    const snap = await getDocs(collection(db, 'users', uid, colName));
+    snap.docs.forEach((d) => {
+      ops.push({ type: 'delete', ref: d.ref });
+    });
+  }
+
+  if (Array.isArray(data.plannerEvents)) {
+    for (const ev of data.plannerEvents.slice(0, 300)) {
+      const id = sanitizeSafeId(ev.id) || generateSafeId('evt');
+      const allDay = Boolean(ev.allDay);
+      ops.push({
+        type: 'set',
+        ref: doc(db, 'users', uid, 'plannerEvents', id),
+        payload: {
+          uid,
+          title: String(ev.title ?? 'Untitled Event').trim().slice(0, 120) || 'Untitled Event',
+          date: ISO_DATE_RE.test(ev.date) ? ev.date : new Date().toISOString().slice(0, 10),
+          endDate: sanitizeOptionalDate(ev.endDate),
+          startTime: allDay ? '' : sanitizeTime(ev.startTime) || '09:00',
+          endTime: allDay ? '' : sanitizeTime(ev.endTime) || '10:00',
+          allDay,
+          calendar: VALID_CALENDARS.has(ev.calendar) ? ev.calendar : 'personal',
+          repeat: VALID_REPEATS.has(ev.repeat) ? ev.repeat : 'none',
+          location: String(ev.location ?? '').trim().slice(0, 120),
+          notes: String(ev.notes ?? '').trim().slice(0, 1000),
+          linkedNoteId: sanitizeSafeId(ev.linkedNoteId),
+          linkedTaskId: sanitizeSafeId(ev.linkedTaskId),
+          completed: Boolean(ev.completed),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+  }
+
+  if (Array.isArray(data.plannerTasks)) {
+    for (const t of data.plannerTasks.slice(0, 300)) {
+      const id = sanitizeSafeId(t.id) || generateSafeId('tsk');
+      ops.push({
+        type: 'set',
+        ref: doc(db, 'users', uid, 'plannerTasks', id),
+        payload: {
+          uid,
+          title: String(t.title ?? 'Untitled Task').trim().slice(0, 160) || 'Untitled Task',
+          description: String(t.description ?? '').trim().slice(0, 1000),
+          status: VALID_TASK_STATUS.has(t.status) ? t.status : 'todo',
+          priority: VALID_TASK_PRIORITY.has(t.priority) ? t.priority : 'medium',
+          dueDate: sanitizeOptionalDate(t.dueDate),
+          dueTime: sanitizeTime(t.dueTime),
+          project: String(t.project ?? '').trim().slice(0, 60),
+          tags: sanitizeTags(t.tags),
+          checklist: sanitizeChecklist(t.checklist),
+          linkedNoteId: sanitizeSafeId(t.linkedNoteId),
+          order: typeof t.order === 'number' && Number.isFinite(t.order) ? t.order : 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+  }
+
+  if (Array.isArray(data.plannerNotes)) {
+    for (const n of data.plannerNotes.slice(0, 200)) {
+      const id = sanitizeSafeId(n.id) || generateSafeId('not');
+      ops.push({
+        type: 'set',
+        ref: doc(db, 'users', uid, 'plannerNotes', id),
+        payload: {
+          uid,
+          title: String(n.title ?? 'Untitled').trim().slice(0, 140) || 'Untitled',
+          icon: String(n.icon ?? 'file-text').trim().slice(0, 24) || 'file-text',
+          folder: VALID_NOTE_FOLDERS.has(n.folder) ? n.folder : 'general',
+          parentId: sanitizeSafeId(n.parentId),
+          pinned: Boolean(n.pinned),
+          archived: Boolean(n.archived),
+          tags: sanitizeTags(n.tags),
+          linkedDate: sanitizeOptionalDate(n.linkedDate),
+          blocks: sanitizeBlocks(n.blocks),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+  }
+
+  if (Array.isArray(data.plannerHabits)) {
+    for (const h of data.plannerHabits.slice(0, 60)) {
+      const id = sanitizeSafeId(h.id) || generateSafeId('hab');
+      ops.push({
+        type: 'set',
+        ref: doc(db, 'users', uid, 'plannerHabits', id),
+        payload: {
+          uid,
+          title: String(h.title ?? 'Daily Habit').trim().slice(0, 80) || 'Daily Habit',
+          color: String(h.color ?? '#C8294A').trim().slice(0, 24) || '#C8294A',
+          targetDaysPerWeek: Math.min(7, Math.max(1, Math.round(h.targetDaysPerWeek || 7))),
+          completedDates: sanitizeCompletedDates(h.completedDates),
+          archived: Boolean(h.archived),
+          order: typeof h.order === 'number' && Number.isFinite(h.order) ? h.order : 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+  }
+
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    for (const op of ops.slice(i, i + CHUNK_SIZE)) {
+      if (op.type === 'delete') {
+        batch.delete(op.ref);
+      } else if (op.payload) {
+        batch.set(op.ref, op.payload);
+      }
+    }
+    await batch.commit();
   }
 }

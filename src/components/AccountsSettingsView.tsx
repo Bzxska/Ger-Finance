@@ -14,6 +14,7 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Sun,
   Trash2,
   Upload,
   X,
@@ -26,6 +27,9 @@ import {
   BANK_OPTIONS,
   BankCode,
   Budget,
+  BusinessExpense,
+  BusinessInvoice,
+  BusinessVenture,
   CURRENCIES,
   Category,
   CategoryType,
@@ -39,6 +43,7 @@ import {
   ThemeMode,
   Transaction,
 } from '../types/finance';
+import { PlannerEvent, PlannerHabit, PlannerNote, PlannerTask } from '../types/planner';
 import {
   computeAccountRecurringCommitments,
   formatCurrency,
@@ -74,6 +79,13 @@ interface AccountsSettingsViewProps {
   subscriptions: Subscription[];
   goals: Goal[];
   loans: Loan[];
+  ventures?: BusinessVenture[];
+  invoices?: BusinessInvoice[];
+  businessExpenses?: BusinessExpense[];
+  plannerEvents?: PlannerEvent[];
+  plannerTasks?: PlannerTask[];
+  plannerNotes?: PlannerNote[];
+  plannerHabits?: PlannerHabit[];
   currency: CurrencyCode;
   language: LanguageCode;
   theme: ThemeMode;
@@ -162,6 +174,13 @@ export function AccountsSettingsView({
   subscriptions,
   goals,
   loans,
+  ventures = [],
+  invoices = [],
+  businessExpenses = [],
+  plannerEvents = [],
+  plannerTasks = [],
+  plannerNotes = [],
+  plannerHabits = [],
   currency,
   language,
   theme,
@@ -468,7 +487,19 @@ export function AccountsSettingsView({
       subscriptions,
       language,
       theme,
-      { paydayDay, exchangeRates, goals, loans }
+      {
+        paydayDay,
+        exchangeRates,
+        goals,
+        loans,
+        ventures,
+        invoices,
+        businessExpenses,
+        plannerEvents,
+        plannerTasks,
+        plannerNotes,
+        plannerHabits,
+      }
     );
     const stamp = new Date().toISOString().slice(0, 10);
     downloadBlob(
@@ -881,13 +912,13 @@ export function AccountsSettingsView({
               <div
                 role="group"
                 aria-label={t.preferredTheme}
-                className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
+                className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--ger-border)] bg-[var(--ger-recessed)] p-1"
               >
                 <button
                   type="button"
                   onClick={() => onChangeTheme('dark')}
                   aria-pressed={theme === 'dark'}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                     theme === 'dark'
                       ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                       : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
@@ -898,9 +929,22 @@ export function AccountsSettingsView({
                 </button>
                 <button
                   type="button"
+                  onClick={() => onChangeTheme('light')}
+                  aria-pressed={theme === 'light'}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                    theme === 'light'
+                      ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
+                      : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'
+                  }`}
+                >
+                  <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{tAll.nav.lightMode}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => onChangeTheme('glass')}
                   aria-pressed={theme === 'glass'}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                     theme === 'glass'
                       ? 'bg-[var(--ger-segment-active)] text-[var(--ger-ink)] shadow-2xs'
                       : 'text-[var(--ger-muted)] hover:text-[var(--ger-ink-secondary)]'

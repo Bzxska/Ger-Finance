@@ -1,21 +1,16 @@
-import { useEffect, useState } from 'react';
-import { AccountsSettingsView } from './components/AccountsSettingsView';
+import { Suspense, lazy, useEffect, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AuthScreen } from './components/AuthScreen';
-import { BusinessView } from './components/BusinessView';
 import { ConfirmDialog } from './components/ConfirmDialog';
-import { DashboardView } from './components/DashboardView';
-import { FinanceLedgerHub, FinancePlanHub } from './components/FinanceMergedViews';
 import { OfflineIndicator } from './components/PWAInstallPrompt';
 import { SidebarLayout } from './components/SidebarLayout';
 import { DashboardSkeleton } from './components/SkeletonLoader';
 import { ToastContainer } from './components/ToastContainer';
 import { TransactionModal } from './components/TransactionModal';
-import { CalendarView } from './components/planner/CalendarView';
 import { CommandPalette } from './components/planner/CommandPalette';
 import { EventModal } from './components/planner/EventModal';
-import { NotesView } from './components/planner/NotesView';
 import { QuickAddMenu } from './components/planner/QuickAddMenu';
-import { TasksView } from './components/planner/TasksView';
+import { TaskDetailDrawer } from './components/planner/TaskDetailDrawer';
 import { TodayHubView } from './components/planner/TodayHubView';
 import { useFinanceWorkspace } from './hooks/useFinanceWorkspace';
 import { usePlannerWorkspace } from './hooks/usePlannerWorkspace';
@@ -41,11 +36,50 @@ import {
   getWeekStartISO,
 } from './utils/finance';
 import { getTranslations } from './utils/i18n';
+import { QuickCaptureResult } from './utils/naturalCapture';
+
+// Code-split heavy secondary views (#1)
+const CalendarView = lazy(() =>
+  import('./components/planner/CalendarView').then((m) => ({ default: m.CalendarView }))
+);
+const TasksView = lazy(() =>
+  import('./components/planner/TasksView').then((m) => ({ default: m.TasksView }))
+);
+const NotesView = lazy(() =>
+  import('./components/planner/NotesView').then((m) => ({ default: m.NotesView }))
+);
+const DashboardView = lazy(() =>
+  import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))
+);
+const FinanceLedgerHub = lazy(() =>
+  import('./components/FinanceMergedViews').then((m) => ({ default: m.FinanceLedgerHub }))
+);
+const FinancePlanHub = lazy(() =>
+  import('./components/FinanceMergedViews').then((m) => ({ default: m.FinancePlanHub }))
+);
+const BusinessView = lazy(() =>
+  import('./components/BusinessView').then((m) => ({ default: m.BusinessView }))
+);
+const AccountsSettingsView = lazy(() =>
+  import('./components/AccountsSettingsView').then((m) => ({ default: m.AccountsSettingsView }))
+);
+
+const PAGE_EASE = [0.16, 1, 0.3, 1] as const;
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ViewTab>('today');
+  const [commandOpen, setCommandOpen] = useState(false);
+
+  // Lazy-subscribe to Business collections only when relevant views or search palette are active (#2)
+  const enableBusinessSync =
+    activeTab === 'business' ||
+    activeTab === 'accounts' ||
+    activeTab === 'transactions' ||
+    commandOpen;
+
   const ws = useFinanceWorkspace({
     onNavigateToSubscriptions: () => setActiveTab('subscriptions'),
+    enableBusinessSync,
   });
 
   const planner = usePlannerWorkspace({
@@ -74,15 +108,16 @@ export default function App() {
   const [prefillTx, setPrefillTx] = useState<Partial<TransactionInput> | null>(null);
   const [savingTx, setSavingTx] = useState(false);
 
-  // Planner Modals & Cross-Linking State
+  // Planner Modals & Inline Drawers
   const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [commandOpen, setCommandOpen] = useState(false);
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<PlannerEvent | null>(null);
   const [prefillEvent, setPrefillEvent] = useState<Partial<PlannerEventInput> | null>(null);
   const [savingEvent, setSavingEvent] = useState(false);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [calendarFocusDate, setCalendarFocusDate] = useState<string | undefined>(undefined);
+  const [inlineTaskDrawerOpen, setInlineTaskDrawerOpen] = useState(false);
+  const [inlineTaskId, setInlineTaskId] = useState<string | null>(null);
 
   // Confirm Dialogs
   const [pendingDeleteTx, setPendingDeleteTx] = useState<Transaction | null>(null);
@@ -134,6 +169,16 @@ export default function App() {
     setEventModalOpen(true);
   };
 
+  const openTaskDrawerById = (taskId: string) => {
+    setInlineTaskId(taskId);
+    setInlineTaskDrawerOpen(true);
+  };
+
+  const openNewTaskDrawer = () => {
+    setInlineTaskId(null);
+    setInlineTaskDrawerOpen(true);
+  };
+
   const handleSaveEvent = async (input: PlannerEventInput, existingId?: string) => {
     setSavingEvent(true);
     try {
@@ -144,6 +189,18 @@ export default function App() {
     } finally {
       setSavingEvent(false);
     }
+  };
+
+  const handleQuickCapture = async (result: QuickCaptureResult) => {
+    if (result.kind === 'transaction') {
+      await ws.handleSaveTransaction(result.input, null);
+      return;
+    }
+    if (result.kind === 'event') {
+      await planner.handleSaveEvent(result.input);
+      return;
+    }
+    await planner.handleSaveTask(result.input);
   };
 
   const openNoteById = (noteId: string) => {
@@ -235,6 +292,19 @@ export default function App() {
     setActiveTab('transactions');
   };
 
+  const inlineEditingTask = inlineTaskId
+    ? planner.tasks.find((tk) => tk.id === inlineTaskId) ?? null
+    : null;
+
+  const viewTransitionKey =
+    activeTab === 'transactions' ||
+    activeTab === 'subscriptions' ||
+    activeTab === 'recurring_income'
+      ? 'finance_ledger'
+      : activeTab === 'budgets' || activeTab === 'goals' || activeTab === 'loans'
+        ? 'finance_plan'
+        : activeTab;
+
   if (!ws.authReady) {
     return (
       <div className="min-h-screen bg-[var(--ger-canvas)] p-6 lg:p-10">
@@ -264,7 +334,7 @@ export default function App() {
   }
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <SidebarLayout
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -280,233 +350,262 @@ export default function App() {
       >
         {ws.loadingData ? (
           <DashboardSkeleton />
-        ) : activeTab === 'today' ? (
-          <TodayHubView
-            userDisplayName={ws.user.displayName}
-            events={planner.events}
-            tasks={planner.tasks}
-            notes={planner.notes}
-            accounts={ws.accounts}
-            transactions={ws.transactions}
-            subscriptions={ws.subscriptions}
-            goals={ws.goals}
-            loans={ws.loans}
-            budgets={ws.budgets}
-            categories={ws.categories}
-            currency={ws.currency}
-            exchangeRates={ws.exchangeRates}
-            paydayDay={ws.paydayDay}
-            language={ws.language}
-            onCreateEvent={openNewEvent}
-            onEditEvent={openEditEvent}
-            onToggleEventCompleted={planner.handleToggleEventCompleted}
-            onQuickAddTask={planner.handleQuickAddTask}
-            onUpdateTaskStatus={planner.handleUpdateTaskStatus}
-            onScheduleTaskOnCalendar={planner.handleScheduleTaskOnCalendar}
-            onCreateNote={planner.handleCreateNote}
-            onSaveNote={planner.handleSaveNote}
-            onOpenNote={openNoteById}
-            onOpenCalendar={() => setActiveTab('calendar')}
-            onOpenTasks={() => setActiveTab('tasks')}
-            onOpenFinance={() => setActiveTab('dashboard')}
-            onNavigate={setActiveTab}
-            onQuickAddTransaction={() => openNewTx()}
-            onRecordSubscriptionPayment={openRecordSubscriptionPayment}
-          />
-        ) : activeTab === 'calendar' ? (
-          <CalendarView
-            events={planner.events}
-            tasks={planner.tasks}
-            notes={planner.notes}
-            subscriptions={ws.subscriptions}
-            loans={ws.loans}
-            goals={ws.goals}
-            currency={ws.currency}
-            exchangeRates={ws.exchangeRates}
-            language={ws.language}
-            initialDateISO={calendarFocusDate}
-            onCreateEvent={openNewEvent}
-            onEditEvent={openEditEvent}
-            onToggleEventCompleted={planner.handleToggleEventCompleted}
-            onRecordSubscriptionPayment={openRecordSubscriptionPayment}
-            onOpenNote={openNoteById}
-            onOpenTasks={() => setActiveTab('tasks')}
-            onExportICS={planner.handleExportICS}
-          />
-        ) : activeTab === 'tasks' ? (
-          <TasksView
-            tasks={planner.tasks}
-            notes={planner.notes}
-            language={ws.language}
-            onSaveTask={planner.handleSaveTask}
-            onQuickAddTask={planner.handleQuickAddTask}
-            onUpdateTaskStatus={planner.handleUpdateTaskStatus}
-            onUpdateTaskChecklist={planner.handleUpdateTaskChecklist}
-            onDeleteTask={planner.handleDeleteTask}
-            onScheduleTaskOnCalendar={planner.handleScheduleTaskOnCalendar}
-            onOpenNote={openNoteById}
-          />
-        ) : activeTab === 'notes' ? (
-          <NotesView
-            notes={planner.notes}
-            language={ws.language}
-            initialSelectedNoteId={selectedNoteId}
-            onCreateNote={planner.handleCreateNote}
-            onSaveNote={planner.handleSaveNote}
-            onTogglePinned={planner.handleToggleNotePinned}
-            onDeleteNote={planner.handleDeleteNote}
-            onExportMarkdown={planner.handleExportNoteMarkdown}
-            onJumpToCalendarDate={(dateISO) => {
-              setCalendarFocusDate(dateISO);
-              setActiveTab('calendar');
-            }}
-          />
-        ) : activeTab === 'dashboard' ? (
-          <DashboardView
-            accounts={ws.accounts}
-            categories={ws.categories}
-            transactions={ws.transactions}
-            subscriptions={ws.subscriptions}
-            goals={ws.goals}
-            loans={ws.loans}
-            currency={ws.currency}
-            exchangeRates={ws.exchangeRates}
-            paydayDay={ws.paydayDay}
-            language={ws.language}
-            periodMode={periodMode}
-            selectedMonth={selectedMonth}
-            selectedWeekStartISO={selectedWeekStartISO}
-            onChangePeriodMode={setPeriodMode}
-            onChangeMonth={setSelectedMonth}
-            onChangeWeekStartISO={setSelectedWeekStartISO}
-            onQuickAdd={openNewTx}
-            onEditTransaction={openEditTx}
-            onViewAllTransactions={() => setActiveTab('transactions')}
-            onManageSubscriptions={() => setActiveTab('subscriptions')}
-            onManageGoalsLoans={() => setActiveTab('goals')}
-            onManageAccounts={() => setActiveTab('accounts')}
-            onRecordSubscriptionPayment={openRecordSubscriptionPayment}
-            onDrillDownTransactions={handleDrillDownTransactions}
-          />
-        ) : activeTab === 'transactions' ||
-            activeTab === 'subscriptions' ||
-            activeTab === 'recurring_income' ? (
-          <FinanceLedgerHub
-            mode={activeTab}
-            onChangeMode={setActiveTab}
-            accounts={ws.accounts}
-            categories={ws.categories}
-            transactions={ws.transactions}
-            subscriptions={ws.subscriptions}
-            loans={ws.loans}
-            ventures={ws.ventures}
-            currency={ws.currency}
-            exchangeRates={ws.exchangeRates}
-            paydayDay={ws.paydayDay}
-            language={ws.language}
-            periodMode={periodMode}
-            selectedMonth={selectedMonth}
-            selectedWeekStartISO={selectedWeekStartISO}
-            externalFilterRequest={txFilterRequest}
-            onChangePeriodMode={setPeriodMode}
-            onChangeMonth={setSelectedMonth}
-            onChangeWeekStartISO={setSelectedWeekStartISO}
-            onAddTransaction={() => openNewTx()}
-            onEditTransaction={openEditTx}
-            onRequestDeleteTransaction={setPendingDeleteTx}
-            onImportTransactionsBatch={ws.handleImportTransactionsBatch}
-            onSaveSubscription={ws.handleSaveSubscription}
-            onToggleSubscriptionActive={ws.handleToggleSubscriptionActive}
-            onRequestDeleteSubscription={setPendingDeleteSub}
-            onRecordSubscriptionPayment={openRecordSubscriptionPayment}
-            onQuickTopUpAccount={openQuickTopUpAccount}
-            onNotify={ws.pushToast}
-          />
-        ) : activeTab === 'budgets' || activeTab === 'goals' || activeTab === 'loans' ? (
-          <FinancePlanHub
-            focusSection={activeTab}
-            budgets={ws.budgets}
-            accounts={ws.accounts}
-            categories={ws.categories}
-            transactions={ws.transactions}
-            subscriptions={ws.subscriptions}
-            goals={ws.goals}
-            loans={ws.loans}
-            currency={ws.currency}
-            exchangeRates={ws.exchangeRates}
-            paydayDay={ws.paydayDay}
-            language={ws.language}
-            periodMode={periodMode}
-            selectedMonth={selectedMonth}
-            selectedWeekStartISO={selectedWeekStartISO}
-            onChangePeriodMode={setPeriodMode}
-            onChangeMonth={setSelectedMonth}
-            onChangeWeekStartISO={setSelectedWeekStartISO}
-            onDrillDownTransactions={handleDrillDownTransactions}
-            onSaveGoal={ws.handleSaveGoal}
-            onContributeToGoal={ws.handleContributeToGoal}
-            onRequestDeleteGoal={setPendingDeleteGoal}
-            onSaveLoan={ws.handleSaveLoan}
-            onRecordLoanPayment={ws.handleRecordLoanPayment}
-            onRequestDeleteLoan={setPendingDeleteLoan}
-          />
-        ) : activeTab === 'business' ? (
-          <BusinessView
-            uid={ws.user.uid}
-            profile={{
-              uid: ws.user.uid,
-              currency: ws.currency,
-              language: ws.language,
-              theme: ws.theme,
-              paydayDay: ws.paydayDay,
-              exchangeRates: ws.exchangeRates,
-              initialized: true,
-            }}
-            accounts={ws.accounts}
-            ventures={ws.ventures}
-            invoices={ws.invoices}
-            businessExpenses={ws.businessExpenses}
-            onSaveBusinessEntry={ws.handleSaveBusinessEntry}
-            onDeleteBusinessEntry={ws.handleDeleteBusinessEntry}
-            onDeleteVentureWithCleanup={ws.handleDeleteVentureWithCleanup}
-            t={t}
-            addToast={ws.pushToast}
-          />
         ) : (
-          <AccountsSettingsView
-            accounts={ws.accounts}
-            categories={ws.categories}
-            transactions={ws.transactions}
-            budgets={ws.budgets}
-            subscriptions={ws.subscriptions}
-            goals={ws.goals}
-            loans={ws.loans}
-            currency={ws.currency}
-            paydayDay={ws.paydayDay}
-            exchangeRates={ws.exchangeRates}
-            fxAutoSync={ws.fxAutoSync}
-            fxSyncing={ws.fxSyncing}
-            fxSyncMeta={ws.fxSyncMeta}
-            language={ws.language}
-            theme={ws.theme}
-            userDisplayName={ws.user.displayName}
-            userEmail={ws.user.email}
-            onChangeCurrency={ws.handleChangeCurrency}
-            onChangePaydayDay={handlePaydayDayChange}
-            onSaveExchangeRates={ws.handleSaveExchangeRates}
-            onSyncLiveRates={() => ws.handleSyncLiveExchangeRates(false)}
-            onToggleFxAutoSync={ws.handleToggleFxAutoSync}
-            onChangeLanguage={ws.handleChangeLanguage}
-            onChangeTheme={ws.handleChangeTheme}
-            onSaveAccount={ws.handleSaveAccount}
-            onToggleArchiveAccount={ws.handleToggleArchiveAccount}
-            onQuickTopUpAccount={openQuickTopUpAccount}
-            onCreateCategory={ws.handleCreateCategory}
-            onUpdateCategory={ws.handleUpdateCategory}
-            onDeleteCategory={ws.handleDeleteCategory}
-            onRequestImportBackup={setPendingImportBackup}
-            onNotify={ws.pushToast}
-          />
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={viewTransitionKey}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16, ease: PAGE_EASE }}
+            >
+              <Suspense fallback={<DashboardSkeleton />}>
+                {activeTab === 'today' ? (
+                  <TodayHubView
+                    userDisplayName={ws.user.displayName}
+                    events={planner.events}
+                    tasks={planner.tasks}
+                    notes={planner.notes}
+                    habits={planner.habits}
+                    accounts={ws.accounts}
+                    transactions={ws.transactions}
+                    subscriptions={ws.subscriptions}
+                    goals={ws.goals}
+                    loans={ws.loans}
+                    budgets={ws.budgets}
+                    categories={ws.categories}
+                    currency={ws.currency}
+                    exchangeRates={ws.exchangeRates}
+                    paydayDay={ws.paydayDay}
+                    language={ws.language}
+                    onCreateEvent={openNewEvent}
+                    onEditEvent={openEditEvent}
+                    onToggleEventCompleted={planner.handleToggleEventCompleted}
+                    onQuickAddTask={planner.handleQuickAddTask}
+                    onUpdateTaskStatus={planner.handleUpdateTaskStatus}
+                    onScheduleTaskOnCalendar={planner.handleScheduleTaskOnCalendar}
+                    onOpenTask={openTaskDrawerById}
+                    onSaveHabit={planner.handleSaveHabit}
+                    onToggleHabitDate={planner.handleToggleHabitDate}
+                    onDeleteHabit={planner.handleDeleteHabit}
+                    onQuickCapture={handleQuickCapture}
+                    onCreateNote={planner.handleCreateNote}
+                    onSaveNote={planner.handleSaveNote}
+                    onOpenNote={openNoteById}
+                    onOpenCalendar={() => setActiveTab('calendar')}
+                    onOpenTasks={() => setActiveTab('tasks')}
+                    onOpenFinance={() => setActiveTab('dashboard')}
+                    onNavigate={setActiveTab}
+                    onQuickAddTransaction={() => openNewTx()}
+                    onRecordSubscriptionPayment={openRecordSubscriptionPayment}
+                  />
+                ) : activeTab === 'calendar' ? (
+                  <CalendarView
+                    events={planner.events}
+                    tasks={planner.tasks}
+                    notes={planner.notes}
+                    subscriptions={ws.subscriptions}
+                    loans={ws.loans}
+                    goals={ws.goals}
+                    currency={ws.currency}
+                    exchangeRates={ws.exchangeRates}
+                    language={ws.language}
+                    initialDateISO={calendarFocusDate}
+                    onCreateEvent={openNewEvent}
+                    onEditEvent={openEditEvent}
+                    onSaveEvent={planner.handleSaveEvent}
+                    onToggleEventCompleted={planner.handleToggleEventCompleted}
+                    onRecordSubscriptionPayment={openRecordSubscriptionPayment}
+                    onOpenNote={openNoteById}
+                    onOpenTask={openTaskDrawerById}
+                    onOpenTasks={() => setActiveTab('tasks')}
+                    onExportICS={planner.handleExportICS}
+                  />
+                ) : activeTab === 'tasks' ? (
+                  <TasksView
+                    tasks={planner.tasks}
+                    notes={planner.notes}
+                    language={ws.language}
+                    onSaveTask={planner.handleSaveTask}
+                    onQuickAddTask={planner.handleQuickAddTask}
+                    onUpdateTaskStatus={planner.handleUpdateTaskStatus}
+                    onUpdateTaskChecklist={planner.handleUpdateTaskChecklist}
+                    onDeleteTask={planner.handleDeleteTask}
+                    onScheduleTaskOnCalendar={planner.handleScheduleTaskOnCalendar}
+                    onOpenNote={openNoteById}
+                  />
+                ) : activeTab === 'notes' ? (
+                  <NotesView
+                    notes={planner.notes}
+                    language={ws.language}
+                    initialSelectedNoteId={selectedNoteId}
+                    onCreateNote={planner.handleCreateNote}
+                    onSaveNote={planner.handleSaveNote}
+                    onTogglePinned={planner.handleToggleNotePinned}
+                    onDeleteNote={planner.handleDeleteNote}
+                    onExportMarkdown={planner.handleExportNoteMarkdown}
+                    onJumpToCalendarDate={(dateISO) => {
+                      setCalendarFocusDate(dateISO);
+                      setActiveTab('calendar');
+                    }}
+                  />
+                ) : activeTab === 'dashboard' ? (
+                  <DashboardView
+                    accounts={ws.accounts}
+                    categories={ws.categories}
+                    transactions={ws.transactions}
+                    subscriptions={ws.subscriptions}
+                    goals={ws.goals}
+                    loans={ws.loans}
+                    currency={ws.currency}
+                    exchangeRates={ws.exchangeRates}
+                    paydayDay={ws.paydayDay}
+                    language={ws.language}
+                    periodMode={periodMode}
+                    selectedMonth={selectedMonth}
+                    selectedWeekStartISO={selectedWeekStartISO}
+                    onChangePeriodMode={setPeriodMode}
+                    onChangeMonth={setSelectedMonth}
+                    onChangeWeekStartISO={setSelectedWeekStartISO}
+                    onQuickAdd={openNewTx}
+                    onEditTransaction={openEditTx}
+                    onViewAllTransactions={() => setActiveTab('transactions')}
+                    onManageSubscriptions={() => setActiveTab('subscriptions')}
+                    onManageGoalsLoans={() => setActiveTab('goals')}
+                    onManageAccounts={() => setActiveTab('accounts')}
+                    onRecordSubscriptionPayment={openRecordSubscriptionPayment}
+                    onDrillDownTransactions={handleDrillDownTransactions}
+                  />
+                ) : activeTab === 'transactions' ||
+                  activeTab === 'subscriptions' ||
+                  activeTab === 'recurring_income' ? (
+                  <FinanceLedgerHub
+                    mode={activeTab}
+                    onChangeMode={setActiveTab}
+                    accounts={ws.accounts}
+                    categories={ws.categories}
+                    transactions={ws.transactions}
+                    subscriptions={ws.subscriptions}
+                    loans={ws.loans}
+                    ventures={ws.ventures}
+                    currency={ws.currency}
+                    exchangeRates={ws.exchangeRates}
+                    paydayDay={ws.paydayDay}
+                    language={ws.language}
+                    periodMode={periodMode}
+                    selectedMonth={selectedMonth}
+                    selectedWeekStartISO={selectedWeekStartISO}
+                    externalFilterRequest={txFilterRequest}
+                    onChangePeriodMode={setPeriodMode}
+                    onChangeMonth={setSelectedMonth}
+                    onChangeWeekStartISO={setSelectedWeekStartISO}
+                    onAddTransaction={() => openNewTx()}
+                    onEditTransaction={openEditTx}
+                    onRequestDeleteTransaction={setPendingDeleteTx}
+                    onImportTransactionsBatch={ws.handleImportTransactionsBatch}
+                    onSaveSubscription={ws.handleSaveSubscription}
+                    onToggleSubscriptionActive={ws.handleToggleSubscriptionActive}
+                    onRequestDeleteSubscription={setPendingDeleteSub}
+                    onRecordSubscriptionPayment={openRecordSubscriptionPayment}
+                    onQuickTopUpAccount={openQuickTopUpAccount}
+                    onNotify={ws.pushToast}
+                  />
+                ) : activeTab === 'budgets' || activeTab === 'goals' || activeTab === 'loans' ? (
+                  <FinancePlanHub
+                    focusSection={activeTab}
+                    budgets={ws.budgets}
+                    accounts={ws.accounts}
+                    categories={ws.categories}
+                    transactions={ws.transactions}
+                    subscriptions={ws.subscriptions}
+                    goals={ws.goals}
+                    loans={ws.loans}
+                    currency={ws.currency}
+                    exchangeRates={ws.exchangeRates}
+                    paydayDay={ws.paydayDay}
+                    language={ws.language}
+                    periodMode={periodMode}
+                    selectedMonth={selectedMonth}
+                    selectedWeekStartISO={selectedWeekStartISO}
+                    onChangePeriodMode={setPeriodMode}
+                    onChangeMonth={setSelectedMonth}
+                    onChangeWeekStartISO={setSelectedWeekStartISO}
+                    onDrillDownTransactions={handleDrillDownTransactions}
+                    onSaveGoal={ws.handleSaveGoal}
+                    onContributeToGoal={ws.handleContributeToGoal}
+                    onRequestDeleteGoal={setPendingDeleteGoal}
+                    onSaveLoan={ws.handleSaveLoan}
+                    onRecordLoanPayment={ws.handleRecordLoanPayment}
+                    onRequestDeleteLoan={setPendingDeleteLoan}
+                  />
+                ) : activeTab === 'business' ? (
+                  <BusinessView
+                    uid={ws.user.uid}
+                    profile={{
+                      uid: ws.user.uid,
+                      currency: ws.currency,
+                      language: ws.language,
+                      theme: ws.theme,
+                      paydayDay: ws.paydayDay,
+                      exchangeRates: ws.exchangeRates,
+                      initialized: true,
+                    }}
+                    accounts={ws.accounts}
+                    ventures={ws.ventures}
+                    invoices={ws.invoices}
+                    businessExpenses={ws.businessExpenses}
+                    onSaveBusinessEntry={ws.handleSaveBusinessEntry}
+                    onDeleteBusinessEntry={ws.handleDeleteBusinessEntry}
+                    onDeleteVentureWithCleanup={ws.handleDeleteVentureWithCleanup}
+                    t={t}
+                    addToast={ws.pushToast}
+                  />
+                ) : (
+                  <AccountsSettingsView
+                    accounts={ws.accounts}
+                    categories={ws.categories}
+                    transactions={ws.transactions}
+                    budgets={ws.budgets}
+                    subscriptions={ws.subscriptions}
+                    goals={ws.goals}
+                    loans={ws.loans}
+                    ventures={ws.ventures}
+                    invoices={ws.invoices}
+                    businessExpenses={ws.businessExpenses}
+                    plannerEvents={planner.events}
+                    plannerTasks={planner.tasks}
+                    plannerNotes={planner.notes}
+                    plannerHabits={planner.habits}
+                    currency={ws.currency}
+                    paydayDay={ws.paydayDay}
+                    exchangeRates={ws.exchangeRates}
+                    fxAutoSync={ws.fxAutoSync}
+                    fxSyncing={ws.fxSyncing}
+                    fxSyncMeta={ws.fxSyncMeta}
+                    language={ws.language}
+                    theme={ws.theme}
+                    userDisplayName={ws.user.displayName}
+                    userEmail={ws.user.email}
+                    onChangeCurrency={ws.handleChangeCurrency}
+                    onChangePaydayDay={handlePaydayDayChange}
+                    onSaveExchangeRates={ws.handleSaveExchangeRates}
+                    onSyncLiveRates={() => ws.handleSyncLiveExchangeRates(false)}
+                    onToggleFxAutoSync={ws.handleToggleFxAutoSync}
+                    onChangeLanguage={ws.handleChangeLanguage}
+                    onChangeTheme={ws.handleChangeTheme}
+                    onSaveAccount={ws.handleSaveAccount}
+                    onToggleArchiveAccount={ws.handleToggleArchiveAccount}
+                    onQuickTopUpAccount={openQuickTopUpAccount}
+                    onCreateCategory={ws.handleCreateCategory}
+                    onUpdateCategory={ws.handleUpdateCategory}
+                    onDeleteCategory={ws.handleDeleteCategory}
+                    onRequestImportBackup={setPendingImportBackup}
+                    onNotify={ws.pushToast}
+                  />
+                )}
+              </Suspense>
+            </motion.div>
+          </AnimatePresence>
         )}
       </SidebarLayout>
 
@@ -516,7 +615,7 @@ export default function App() {
         language={ws.language}
         onClose={() => setQuickAddOpen(false)}
         onNewEvent={() => openNewEvent()}
-        onNewTask={() => setActiveTab('tasks')}
+        onNewTask={openNewTaskDrawer}
         onNewNote={handleCreateAndOpenNote}
         onNewTransaction={() => openNewTx()}
       />
@@ -526,16 +625,40 @@ export default function App() {
         open={commandOpen}
         onClose={() => setCommandOpen(false)}
         language={ws.language}
+        currency={ws.currency}
         events={planner.events}
         tasks={planner.tasks}
         notes={planner.notes}
+        accounts={ws.accounts}
+        categories={ws.categories}
+        transactions={ws.transactions}
+        ventures={ws.ventures}
         onSelectTab={setActiveTab}
         onOpenNote={openNoteById}
+        onOpenTask={openTaskDrawerById}
         onEditEvent={openEditEvent}
         onCreateEvent={() => openNewEvent()}
-        onCreateTask={() => setActiveTab('tasks')}
+        onCreateTask={openNewTaskDrawer}
         onCreateNote={handleCreateAndOpenNote}
         onCreateTransaction={() => openNewTx()}
+        onQuickCapture={handleQuickCapture}
+      />
+
+      {/* Global Inline Task Detail Drawer (from Today Hub, Cmd+K, Calendar) */}
+      <TaskDetailDrawer
+        open={inlineTaskDrawerOpen}
+        editingTask={inlineEditingTask}
+        notes={planner.notes}
+        language={ws.language}
+        onSaveTask={planner.handleSaveTask}
+        onUpdateTaskChecklist={planner.handleUpdateTaskChecklist}
+        onDeleteTask={planner.handleDeleteTask}
+        onScheduleTaskOnCalendar={planner.handleScheduleTaskOnCalendar}
+        onOpenNote={openNoteById}
+        onClose={() => {
+          setInlineTaskDrawerOpen(false);
+          setInlineTaskId(null);
+        }}
       />
 
       {/* Calendar Event Modal */}
@@ -733,7 +856,16 @@ export default function App() {
           if (!pendingImportBackup) return;
           setConfirmBusy(true);
           try {
-            await ws.handleImportBackup(pendingImportBackup);
+            const payload = pendingImportBackup;
+            await ws.handleImportBackup(payload);
+            if (
+              payload.plannerEvents ||
+              payload.plannerTasks ||
+              payload.plannerNotes ||
+              payload.plannerHabits
+            ) {
+              await planner.handleRestorePlannerData(payload);
+            }
             setPendingImportBackup(null);
           } finally {
             setConfirmBusy(false);
@@ -743,6 +875,6 @@ export default function App() {
 
       <OfflineIndicator language={ws.language} />
       <ToastContainer toasts={ws.toasts} onDismiss={ws.dismissToast} />
-    </>
+    </MotionConfig>
   );
 }

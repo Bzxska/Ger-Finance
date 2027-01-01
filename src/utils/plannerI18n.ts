@@ -57,6 +57,15 @@ export interface PlannerTranslations {
     pinnedDocsEmpty: string;
     newDoc: string;
     allDay: string;
+    habitsTitle: string;
+    habitsEmpty: string;
+    addHabitPlaceholder: string;
+    streakLabel: string;
+    quickCapturePlaceholder: string;
+    quickCaptureHint: string;
+    customizeLayout: string;
+    resetLayout: string;
+    doneCustomizing: string;
   };
   calendar: {
     title: string;
@@ -188,9 +197,13 @@ export interface PlannerTranslations {
     pages: string;
     tasks: string;
     events: string;
+    transactions: string;
+    accounts: string;
+    ventures: string;
     views: string;
     noResults: string;
     escHint: string;
+    smartCaptureLabel: string;
   };
   toasts: {
     eventSaved: string;
@@ -199,6 +212,8 @@ export interface PlannerTranslations {
     taskDeleted: string;
     noteCreated: string;
     noteDeleted: string;
+    habitSaved: string;
+    habitDeleted: string;
     icsExported: string;
     mdExported: string;
     syncError: string;
@@ -261,6 +276,15 @@ const EN_PLANNER: PlannerTranslations = {
     pinnedDocsEmpty: 'Pin important Notion pages to access them here instantly.',
     newDoc: 'New Doc',
     allDay: 'All day',
+    habitsTitle: 'Daily Habits',
+    habitsEmpty: 'Add a daily ritual below to build streaks.',
+    addHabitPlaceholder: 'Add habit (e.g. Read 20m, Workout)...',
+    streakLabel: 'streak',
+    quickCapturePlaceholder: 'Try "Coffee 8500 #food", "Dentist Fri 15:00", or "Call bank tomorrow"...',
+    quickCaptureHint: 'Smart Capture',
+    customizeLayout: 'Customize',
+    resetLayout: 'Reset Default',
+    doneCustomizing: 'Done',
   },
   calendar: {
     title: 'Calendar',
@@ -439,14 +463,18 @@ const EN_PLANNER: PlannerTranslations = {
     jumpToCalendar: 'View in Calendar',
   },
   command: {
-    placeholder: 'Jump to page, task, event, or finance view...',
+    placeholder: 'Search or type "Coffee 8500 #food", "Dentist Fri 15:00"...',
     quickActions: 'Quick Create',
     pages: 'Docs & Notes',
     tasks: 'Tasks',
     events: 'Calendar Events',
+    transactions: 'Transactions',
+    accounts: 'Accounts',
+    ventures: 'Ventures',
     views: 'Views',
     noResults: 'No matching items found.',
-    escHint: 'ESC to close',
+    escHint: '↑↓ navigate · ↵ select · ESC close',
+    smartCaptureLabel: 'Instant Capture',
   },
   toasts: {
     eventSaved: 'Calendar event saved',
@@ -455,6 +483,8 @@ const EN_PLANNER: PlannerTranslations = {
     taskDeleted: 'Task deleted',
     noteCreated: 'New page created',
     noteDeleted: 'Page deleted',
+    habitSaved: 'Habit saved',
+    habitDeleted: 'Habit deleted',
     icsExported: 'Calendar exported (.ics)',
     mdExported: 'Page exported (.md)',
     syncError: 'Could not sync planner change',
@@ -517,6 +547,15 @@ const MN_PLANNER: PlannerTranslations = {
     pinnedDocsEmpty: 'Чухал тэмдэглэлүүдээ онцолж энд хурдан нээж байгаарай.',
     newDoc: 'Шинэ хуудас',
     allDay: 'Бүтэн өдөр',
+    habitsTitle: 'Өдрийн зуршил',
+    habitsEmpty: 'Тогтмол хийх зуршлаа доор нэмээд цувралаа бүрдүүлээрэй.',
+    addHabitPlaceholder: 'Шинэ зуршил нэмэх (ж.нь: Ном унших, Дасгал)...',
+    streakLabel: 'хоног',
+    quickCapturePlaceholder: 'Ж.нь: "Кофе 8500 #хоол", "Шүдний эмч Баасан 15:00", "Маргааш залга"...',
+    quickCaptureHint: 'Ухаалаг бичилт',
+    customizeLayout: 'Зохион байгуулах',
+    resetLayout: 'Анхны байрлал',
+    doneCustomizing: 'Дуусах',
   },
   calendar: {
     title: 'Хуанли',
@@ -695,14 +734,18 @@ const MN_PLANNER: PlannerTranslations = {
     jumpToCalendar: 'Хуанли дээр харах',
   },
   command: {
-    placeholder: 'Хуудас, ажил, хуваарь эсвэл санхүүгийн цэс хайх...',
+    placeholder: 'Хайх эсвэл "Кофе 8500 #хоол", "Уулзалт 15:00" гэж бичнэ үү...',
     quickActions: 'Шуурхай үйлдэл',
     pages: 'Тэмдэглэлүүд',
     tasks: 'Ажлууд',
     events: 'Хуваарь',
+    transactions: 'Гүйлгээнүүд',
+    accounts: 'Дансууд',
+    ventures: 'Бизнес төслүүд',
     views: 'Цэснүүд',
     noResults: 'Тохирох илэрц олдсонгүй.',
-    escHint: 'ESC хаах',
+    escHint: '↑↓ сонгох · ↵ нээх · ESC хаах',
+    smartCaptureLabel: 'Шууд бүртгэх',
   },
   toasts: {
     eventSaved: 'Хуваарь хадгалагдлаа',
@@ -711,6 +754,8 @@ const MN_PLANNER: PlannerTranslations = {
     taskDeleted: 'Ажил устгагдлаа',
     noteCreated: 'Шинэ хуудас үүслээ',
     noteDeleted: 'Хуудас устгагдлаа',
+    habitSaved: 'Зуршил хадгалагдлаа',
+    habitDeleted: 'Зуршил устгагдлаа',
     icsExported: 'Хуанли (.ics) татагдлаа',
     mdExported: 'Тэмдэглэл (.md) татагдлаа',
     syncError: 'Төлөвлөгчийн өөрчлөлтийг хадгалж чадсангүй',

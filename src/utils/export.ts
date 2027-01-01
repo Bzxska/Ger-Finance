@@ -5,7 +5,9 @@ import {
   BANK_OPTIONS,
   BankCode,
   Budget,
+  BusinessCategory,
   BusinessExpense,
+  BusinessInvoice,
   BusinessVenture,
   Category,
   CategoryType,
@@ -27,6 +29,18 @@ import {
   Transaction,
   TransactionType,
 } from '../types/finance';
+import {
+  CalendarCategory,
+  EventRepeat,
+  NoteBlockType,
+  NoteFolder,
+  PlannerEvent,
+  PlannerHabit,
+  PlannerNote,
+  PlannerTask,
+  TaskPriority,
+  TaskStatus,
+} from '../types/planner';
 
 function escapeCsvCell(value: string): string {
   const sanitized = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
@@ -151,10 +165,17 @@ export function createBackupJSON(
     exchangeRates?: ExchangeRatesMap;
     goals?: Goal[];
     loans?: Loan[];
+    ventures?: BusinessVenture[];
+    invoices?: BusinessInvoice[];
+    businessExpenses?: BusinessExpense[];
+    plannerEvents?: PlannerEvent[];
+    plannerTasks?: PlannerTask[];
+    plannerNotes?: PlannerNote[];
+    plannerHabits?: PlannerHabit[];
   }
 ): BackupPayload {
   return {
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
     currency,
     language,
@@ -245,16 +266,102 @@ export function createBackupJSON(
       autoPay: l.autoPay === true,
       notes: l.notes ?? '',
     })),
+    ventures: (options?.ventures ?? []).map((v) => ({
+      id: v.id,
+      name: v.name,
+      description: v.description ?? '',
+      status: v.status,
+      currency: v.currency,
+      targetRevenue: v.targetRevenue,
+    })),
+    invoices: (options?.invoices ?? []).map((inv) => ({
+      id: inv.id,
+      ventureId: inv.ventureId ?? '',
+      clientName: inv.clientName,
+      title: inv.title,
+      amount: inv.amount,
+      currency: inv.currency,
+      status: inv.status,
+      dueDate: inv.dueDate ?? '',
+      issueDate: inv.issueDate ?? '',
+      notes: inv.notes ?? '',
+    })),
+    businessExpenses: (options?.businessExpenses ?? []).map((be) => ({
+      id: be.id,
+      ventureId: be.ventureId ?? '',
+      type: be.type === 'income' ? 'income' : 'expense',
+      accountId: be.accountId ?? '',
+      mirrorToLedger: Boolean(be.mirrorToLedger),
+      name: be.name,
+      amount: be.amount,
+      currency: be.currency,
+      category: be.category,
+      date: be.date,
+      taxDeductible: Boolean(be.taxDeductible),
+      notes: be.notes ?? '',
+    })),
+    plannerEvents: (options?.plannerEvents ?? []).map((ev) => ({
+      id: ev.id,
+      title: ev.title,
+      date: ev.date,
+      endDate: ev.endDate ?? '',
+      startTime: ev.startTime ?? '',
+      endTime: ev.endTime ?? '',
+      allDay: Boolean(ev.allDay),
+      calendar: ev.calendar,
+      repeat: ev.repeat,
+      location: ev.location ?? '',
+      notes: ev.notes ?? '',
+      linkedNoteId: ev.linkedNoteId ?? '',
+      linkedTaskId: ev.linkedTaskId ?? '',
+      completed: Boolean(ev.completed),
+    })),
+    plannerTasks: (options?.plannerTasks ?? []).map((t) => ({
+      id: t.id,
+      title: t.title,
+      description: t.description ?? '',
+      status: t.status,
+      priority: t.priority,
+      dueDate: t.dueDate ?? '',
+      dueTime: t.dueTime ?? '',
+      project: t.project ?? '',
+      tags: Array.isArray(t.tags) ? t.tags.slice(0, 8) : [],
+      checklist: Array.isArray(t.checklist) ? t.checklist.slice(0, 20) : [],
+      linkedNoteId: t.linkedNoteId ?? '',
+      order: t.order ?? 0,
+    })),
+    plannerNotes: (options?.plannerNotes ?? []).map((n) => ({
+      id: n.id,
+      title: n.title,
+      icon: n.icon ?? 'file-text',
+      folder: n.folder,
+      parentId: n.parentId ?? '',
+      pinned: Boolean(n.pinned),
+      archived: Boolean(n.archived),
+      tags: Array.isArray(n.tags) ? n.tags.slice(0, 8) : [],
+      linkedDate: n.linkedDate ?? '',
+      blocks: Array.isArray(n.blocks) ? n.blocks.slice(0, 120) : [],
+    })),
+    plannerHabits: (options?.plannerHabits ?? []).map((h) => ({
+      id: h.id,
+      title: h.title,
+      color: h.color,
+      targetDaysPerWeek: h.targetDaysPerWeek,
+      completedDates: Array.isArray(h.completedDates) ? h.completedDates.slice(0, 90) : [],
+      archived: Boolean(h.archived),
+      order: h.order ?? 0,
+    })),
   };
 }
 
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const VALID_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const VALID_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const VALID_HEX_RE = /^#[0-9a-fA-F]{6}$/;
 const VALID_ACC_NUM_RE = /^[a-zA-Z0-9 \-]{0,34}$/;
 const VALID_CURRENCIES = new Set<CurrencyCode>(CURRENCIES.map((c) => c.code));
 const VALID_LANGUAGES = new Set<LanguageCode>(['en', 'mn']);
-const VALID_THEMES = new Set<ThemeMode>(['dark', 'glass']);
+const VALID_THEMES = new Set<ThemeMode>(['dark', 'light', 'glass']);
 const VALID_BANKS = new Set<BankCode>([
   'other',
   'none',
@@ -309,8 +416,8 @@ export function parseAndValidateBackupJSON(rawText: string): {
   }
 
   const obj = parsed as Record<string, unknown>;
-  if (obj.version !== 1 && obj.version !== 2 && obj.version !== 3) {
-    return { ok: false, error: 'Unsupported backup version. Expected version 1, 2, or 3.' };
+  if (obj.version !== 1 && obj.version !== 2 && obj.version !== 3 && obj.version !== 4) {
+    return { ok: false, error: 'Unsupported backup version. Expected version 1, 2, 3, or 4.' };
   }
 
   const currency = obj.currency as CurrencyCode;
@@ -719,10 +826,211 @@ export function parseAndValidateBackupJSON(rawText: string): {
     }
   }
 
+  const VALID_VEN_STATUS = new Set(['active', 'paused', 'completed']);
+  const VALID_INV_STATUS = new Set(['draft', 'sent', 'paid', 'overdue']);
+  const VALID_BIZ_CATS = new Set<BusinessCategory>([
+    'sales', 'services', 'consulting', 'digital', 'retainer',
+    'software', 'marketing', 'supplies', 'contractors', 'other',
+  ]);
+  const VALID_CAL_CATS = new Set<CalendarCategory>(['personal', 'work', 'focus', 'health', 'finance', 'social']);
+  const VALID_REPEATS = new Set<EventRepeat>(['none', 'daily', 'weekly', 'monthly']);
+  const VALID_TASK_ST = new Set<TaskStatus>(['todo', 'in_progress', 'done']);
+  const VALID_TASK_PR = new Set<TaskPriority>(['low', 'medium', 'high', 'urgent']);
+  const VALID_FOLDERS = new Set<NoteFolder>(['general', 'projects', 'meetings', 'journal', 'finance', 'wiki']);
+  const VALID_BLOCKS = new Set<NoteBlockType>([
+    'paragraph', 'h1', 'h2', 'h3', 'todo', 'bullet', 'numbered', 'callout', 'quote', 'code', 'divider',
+  ]);
+
+  const ventureIds = new Set<string>();
+  const ventures: NonNullable<BackupPayload['ventures']> = [];
+  if (Array.isArray(obj.ventures)) {
+    for (const item of obj.ventures.slice(0, 100)) {
+      if (!item || typeof item !== 'object') continue;
+      const v = item as Record<string, unknown>;
+      if (typeof v.id !== 'string' || !VALID_ID_RE.test(v.id) || typeof v.name !== 'string' || !v.name.trim()) continue;
+      ventureIds.add(v.id);
+      ventures.push({
+        id: v.id,
+        name: v.name.trim().slice(0, 80),
+        description: typeof v.description === 'string' ? v.description.slice(0, 300) : '',
+        status: VALID_VEN_STATUS.has(String(v.status)) ? (v.status as 'active' | 'paused' | 'completed') : 'active',
+        currency: VALID_CURRENCIES.has(v.currency as CurrencyCode) ? (v.currency as CurrencyCode) : currency,
+        targetRevenue: typeof v.targetRevenue === 'number' && Number.isFinite(v.targetRevenue) && v.targetRevenue >= 0 ? v.targetRevenue : 0,
+      });
+    }
+  }
+
+  const invoices: NonNullable<BackupPayload['invoices']> = [];
+  if (Array.isArray(obj.invoices)) {
+    for (const item of obj.invoices.slice(0, 250)) {
+      if (!item || typeof item !== 'object') continue;
+      const inv = item as Record<string, unknown>;
+      if (
+        typeof inv.id !== 'string' || !VALID_ID_RE.test(inv.id) ||
+        typeof inv.title !== 'string' || !inv.title.trim() ||
+        typeof inv.amount !== 'number' || !Number.isFinite(inv.amount) || inv.amount <= 0
+      ) continue;
+      invoices.push({
+        id: inv.id,
+        ventureId: typeof inv.ventureId === 'string' && ventureIds.has(inv.ventureId) ? inv.ventureId : '',
+        clientName: typeof inv.clientName === 'string' && inv.clientName.trim() ? inv.clientName.trim().slice(0, 80) : 'Client',
+        title: inv.title.trim().slice(0, 100),
+        amount: inv.amount,
+        currency: VALID_CURRENCIES.has(inv.currency as CurrencyCode) ? (inv.currency as CurrencyCode) : currency,
+        status: VALID_INV_STATUS.has(String(inv.status)) ? (inv.status as 'draft' | 'sent' | 'paid' | 'overdue') : 'draft',
+        dueDate: typeof inv.dueDate === 'string' && VALID_DATE_RE.test(inv.dueDate) ? inv.dueDate : '',
+        issueDate: typeof inv.issueDate === 'string' && VALID_DATE_RE.test(inv.issueDate) ? inv.issueDate : '',
+        notes: typeof inv.notes === 'string' ? inv.notes.slice(0, 300) : '',
+      });
+    }
+  }
+
+  const businessExpenses: NonNullable<BackupPayload['businessExpenses']> = [];
+  if (Array.isArray(obj.businessExpenses)) {
+    for (const item of obj.businessExpenses.slice(0, 400)) {
+      if (!item || typeof item !== 'object') continue;
+      const be = item as Record<string, unknown>;
+      if (
+        typeof be.id !== 'string' || !VALID_ID_RE.test(be.id) ||
+        typeof be.name !== 'string' || !be.name.trim() ||
+        typeof be.amount !== 'number' || !Number.isFinite(be.amount) || be.amount <= 0 ||
+        typeof be.date !== 'string' || !VALID_DATE_RE.test(be.date)
+      ) continue;
+      businessExpenses.push({
+        id: be.id,
+        ventureId: typeof be.ventureId === 'string' && ventureIds.has(be.ventureId) ? be.ventureId : '',
+        type: be.type === 'income' ? 'income' : 'expense',
+        accountId: typeof be.accountId === 'string' && accountIds.has(be.accountId) ? be.accountId : '',
+        mirrorToLedger: Boolean(be.mirrorToLedger),
+        name: be.name.trim().slice(0, 80),
+        amount: be.amount,
+        currency: VALID_CURRENCIES.has(be.currency as CurrencyCode) ? (be.currency as CurrencyCode) : currency,
+        category: VALID_BIZ_CATS.has(be.category as BusinessCategory) ? (be.category as BusinessCategory) : 'other',
+        date: be.date,
+        taxDeductible: Boolean(be.taxDeductible),
+        notes: typeof be.notes === 'string' ? be.notes.slice(0, 300) : '',
+      });
+    }
+  }
+
+  const plannerEvents: NonNullable<BackupPayload['plannerEvents']> | undefined = Array.isArray(obj.plannerEvents)
+    ? obj.plannerEvents.slice(0, 300).flatMap((item) => {
+        if (!item || typeof item !== 'object') return [];
+        const ev = item as Record<string, unknown>;
+        if (typeof ev.id !== 'string' || !VALID_ID_RE.test(ev.id) || typeof ev.title !== 'string' || !ev.title.trim()) return [];
+        if (typeof ev.date !== 'string' || !VALID_DATE_RE.test(ev.date)) return [];
+        const allDay = Boolean(ev.allDay);
+        return [{
+          id: ev.id,
+          title: ev.title.trim().slice(0, 120),
+          date: ev.date,
+          endDate: typeof ev.endDate === 'string' && VALID_DATE_RE.test(ev.endDate) ? ev.endDate : '',
+          startTime: allDay ? '' : (typeof ev.startTime === 'string' && VALID_TIME_RE.test(ev.startTime) ? ev.startTime : '09:00'),
+          endTime: allDay ? '' : (typeof ev.endTime === 'string' && VALID_TIME_RE.test(ev.endTime) ? ev.endTime : '10:00'),
+          allDay,
+          calendar: VALID_CAL_CATS.has(ev.calendar as CalendarCategory) ? (ev.calendar as CalendarCategory) : 'personal',
+          repeat: VALID_REPEATS.has(ev.repeat as EventRepeat) ? (ev.repeat as EventRepeat) : 'none',
+          location: typeof ev.location === 'string' ? ev.location.slice(0, 120) : '',
+          notes: typeof ev.notes === 'string' ? ev.notes.slice(0, 1000) : '',
+          linkedNoteId: typeof ev.linkedNoteId === 'string' && VALID_ID_RE.test(ev.linkedNoteId) ? ev.linkedNoteId : '',
+          linkedTaskId: typeof ev.linkedTaskId === 'string' && VALID_ID_RE.test(ev.linkedTaskId) ? ev.linkedTaskId : '',
+          completed: Boolean(ev.completed),
+        }];
+      })
+    : undefined;
+
+  const plannerTasks: NonNullable<BackupPayload['plannerTasks']> | undefined = Array.isArray(obj.plannerTasks)
+    ? obj.plannerTasks.slice(0, 300).flatMap((item) => {
+        if (!item || typeof item !== 'object') return [];
+        const tk = item as Record<string, unknown>;
+        if (typeof tk.id !== 'string' || !VALID_ID_RE.test(tk.id) || typeof tk.title !== 'string' || !tk.title.trim()) return [];
+        const tags = Array.isArray(tk.tags) ? tk.tags.map((x) => String(x ?? '').trim().slice(0, 32)).filter(Boolean).slice(0, 8) : [];
+        const checklist = Array.isArray(tk.checklist)
+          ? tk.checklist.slice(0, 20).map((c: unknown, idx: number) => {
+              const rec = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>;
+              return {
+                id: typeof rec.id === 'string' && VALID_ID_RE.test(rec.id) ? rec.id : `chk_${idx + 1}`,
+                text: String(rec.text ?? '').slice(0, 200),
+                done: Boolean(rec.done),
+              };
+            })
+          : [];
+        return [{
+          id: tk.id,
+          title: tk.title.trim().slice(0, 160),
+          description: typeof tk.description === 'string' ? tk.description.slice(0, 1000) : '',
+          status: VALID_TASK_ST.has(tk.status as TaskStatus) ? (tk.status as TaskStatus) : 'todo',
+          priority: VALID_TASK_PR.has(tk.priority as TaskPriority) ? (tk.priority as TaskPriority) : 'medium',
+          dueDate: typeof tk.dueDate === 'string' && VALID_DATE_RE.test(tk.dueDate) ? tk.dueDate : '',
+          dueTime: typeof tk.dueTime === 'string' && VALID_TIME_RE.test(tk.dueTime) ? tk.dueTime : '',
+          project: typeof tk.project === 'string' ? tk.project.slice(0, 60) : '',
+          tags,
+          checklist,
+          linkedNoteId: typeof tk.linkedNoteId === 'string' && VALID_ID_RE.test(tk.linkedNoteId) ? tk.linkedNoteId : '',
+          order: typeof tk.order === 'number' && Number.isFinite(tk.order) ? tk.order : 0,
+        }];
+      })
+    : undefined;
+
+  const plannerNotes: NonNullable<BackupPayload['plannerNotes']> | undefined = Array.isArray(obj.plannerNotes)
+    ? obj.plannerNotes.slice(0, 200).flatMap((item) => {
+        if (!item || typeof item !== 'object') return [];
+        const nt = item as Record<string, unknown>;
+        if (typeof nt.id !== 'string' || !VALID_ID_RE.test(nt.id) || typeof nt.title !== 'string' || !nt.title.trim()) return [];
+        const tags = Array.isArray(nt.tags) ? nt.tags.map((x) => String(x ?? '').trim().slice(0, 32)).filter(Boolean).slice(0, 8) : [];
+        const blocks = Array.isArray(nt.blocks)
+          ? nt.blocks.slice(0, 120).map((b: unknown, idx: number) => {
+              const rec = (b && typeof b === 'object' ? b : {}) as Record<string, unknown>;
+              return {
+                id: typeof rec.id === 'string' && VALID_ID_RE.test(rec.id) ? rec.id : `blk_${idx + 1}`,
+                type: VALID_BLOCKS.has(rec.type as NoteBlockType) ? (rec.type as NoteBlockType) : 'paragraph',
+                content: String(rec.content ?? '').slice(0, 4000),
+                checked: Boolean(rec.checked),
+              };
+            })
+          : [];
+        return [{
+          id: nt.id,
+          title: nt.title.trim().slice(0, 140),
+          icon: typeof nt.icon === 'string' ? nt.icon.slice(0, 24) : 'file-text',
+          folder: VALID_FOLDERS.has(nt.folder as NoteFolder) ? (nt.folder as NoteFolder) : 'general',
+          parentId: typeof nt.parentId === 'string' && VALID_ID_RE.test(nt.parentId) ? nt.parentId : '',
+          pinned: Boolean(nt.pinned),
+          archived: Boolean(nt.archived),
+          tags,
+          linkedDate: typeof nt.linkedDate === 'string' && VALID_DATE_RE.test(nt.linkedDate) ? nt.linkedDate : '',
+          blocks,
+        }];
+      })
+    : undefined;
+
+  const plannerHabits: NonNullable<BackupPayload['plannerHabits']> | undefined = Array.isArray(obj.plannerHabits)
+    ? obj.plannerHabits.slice(0, 60).flatMap((item) => {
+        if (!item || typeof item !== 'object') return [];
+        const hb = item as Record<string, unknown>;
+        if (typeof hb.id !== 'string' || !VALID_ID_RE.test(hb.id) || typeof hb.title !== 'string' || !hb.title.trim()) return [];
+        const completedDates = Array.isArray(hb.completedDates)
+          ? hb.completedDates.map((d) => String(d ?? '').trim()).filter((d) => VALID_DATE_RE.test(d)).slice(0, 90)
+          : [];
+        const target = typeof hb.targetDaysPerWeek === 'number' && Number.isFinite(hb.targetDaysPerWeek)
+          ? Math.min(7, Math.max(1, Math.round(hb.targetDaysPerWeek)))
+          : 7;
+        return [{
+          id: hb.id,
+          title: hb.title.trim().slice(0, 80),
+          color: typeof hb.color === 'string' && hb.color.trim().length >= 4 ? hb.color.trim().slice(0, 24) : '#C8294A',
+          targetDaysPerWeek: target,
+          completedDates,
+          archived: Boolean(hb.archived),
+          order: typeof hb.order === 'number' && Number.isFinite(hb.order) ? hb.order : 0,
+        }];
+      })
+    : undefined;
+
   return {
     ok: true,
     data: {
-      version: obj.version === 3 ? 3 : obj.version === 2 ? 2 : 1,
+      version: obj.version === 4 ? 4 : obj.version === 3 ? 3 : obj.version === 2 ? 2 : 1,
       exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString(),
       currency,
       language,
@@ -736,6 +1044,13 @@ export function parseAndValidateBackupJSON(rawText: string): {
       subscriptions,
       goals,
       loans,
+      ...(ventures.length > 0 ? { ventures } : {}),
+      ...(invoices.length > 0 ? { invoices } : {}),
+      ...(businessExpenses.length > 0 ? { businessExpenses } : {}),
+      ...(plannerEvents !== undefined ? { plannerEvents } : {}),
+      ...(plannerTasks !== undefined ? { plannerTasks } : {}),
+      ...(plannerNotes !== undefined ? { plannerNotes } : {}),
+      ...(plannerHabits !== undefined ? { plannerHabits } : {}),
     },
   };
 }
